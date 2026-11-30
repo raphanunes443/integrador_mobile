@@ -35,7 +35,31 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       state.tipoUsuario == 'admin_cliente';
 
   @override
+  void initState() {
+    super.initState();
+    state.addListener(_estadoAlterado);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !state.carregando) _carregarUnidades();
+    });
+  }
+
+  void _estadoAlterado() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _carregarUnidades() async {
+    if (_ocupado || state.carregando || state.carregandoUnidades) return;
+    setState(() => _ocupado = true);
+    try {
+      await state.carregarUnidades();
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  @override
   void dispose() {
+    state.removeListener(_estadoAlterado);
     _busca.dispose();
     super.dispose();
   }
@@ -468,6 +492,19 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           ),
         ),
 
+        OutlinedButton.icon(
+          onPressed: _ocupado || state.carregando || state.carregandoUnidades
+              ? null : _carregarUnidades,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Atualizar'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            side: const BorderSide(color: AppColors.border),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+
         if (_filtro.isNotEmpty)
           TextButton(
             onPressed: _limparBusca,
@@ -507,7 +544,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   Widget _buildTabela(
     List<Map<String, dynamic>> registros,
   ) {
-    if (state.carregando) {
+    if (state.carregando || state.carregandoUnidades) {
       return const Padding(
         padding: EdgeInsets.all(32),
 
@@ -516,6 +553,14 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
             color: AppColors.primary,
           ),
         ),
+      );
+    }
+
+    if (state.erroUnidades != null && state.unidades.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(child: Text(state.erroUnidades!,
+          style: const TextStyle(color: AppColors.dangerText))),
       );
     }
 

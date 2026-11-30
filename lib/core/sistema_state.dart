@@ -1,11 +1,20 @@
+import 'dart:async';
 
-import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter/material.dart';
-import 'supabase_config.dart';
+
+import 'api_service.dart';
 
 class SistemaState extends ChangeNotifier {
   bool logado = false;
   bool carregando = false;
+  bool carregandoUnidades = false;
+
+  String? erroUnidades;
+
+  int _versaoSessao = 0;
+  bool _autenticando = false;
+
+  Timer? _timerSessao;
 
   // ==========================================================
   // SESSÃO DO USUÁRIO
@@ -18,7 +27,6 @@ class SistemaState extends ChangeNotifier {
   String emailUsuario = '';
   String tipoUsuario = '';
   String nomeCliente = '';
-  String senhaHashAtual = '';
 
   int tentativasLogin = 0;
 
@@ -28,7 +36,7 @@ class SistemaState extends ChangeNotifier {
   bool flashOk = true;
 
   // ==========================================================
-  // DADOS VINDOS DO BANCO
+  // DADOS VINDOS DA API
   // ==========================================================
 
   List<Map<String, dynamic>> unidades = [];
@@ -37,6 +45,15 @@ class SistemaState extends ChangeNotifier {
   List<Map<String, dynamic>> aulas = [];
   List<Map<String, dynamic>> recessos = [];
   List<Map<String, dynamic>> usuarios = [];
+
+  // ==========================================================
+  // INFORMAÇÕES COMPLEMENTARES DA ORGANIZAÇÃO
+  // ==========================================================
+
+  String planoCliente = '';
+
+  int? limiteUnidades;
+  int? limiteUsuarios;
 
   // ==========================================================
   // INFORMAÇÕES DA SESSÃO
@@ -71,19 +88,172 @@ class SistemaState extends ChangeNotifier {
     }
   }
 
-  // Verifica se o usuário pode gerenciar unidades.
-  bool get _podeGerenciarUnidades =>
-      logado &&
-      idCliente != null &&
-      tipoUsuario == 'admin_cliente';
+  bool get possuiSessao => logado && ApiService.possuiSessao;
 
-  // Retorna somente unidades ativas.
-  List<Map<String, dynamic>> get unidadesAtivas =>
-      unidades
-          .where(
-            (u) => u['status_unidade'] == 'ativo',
-          )
-          .toList();
+  bool get _podeGerenciarUnidades =>
+      possuiSessao && idCliente != null && tipoUsuario == 'admin_cliente';
+
+  bool get _podeGerenciar =>
+      possuiSessao &&
+      idCliente != null &&
+      (tipoUsuario == 'admin_cliente' || tipoUsuario == 'gerente');
+
+  List<Map<String, dynamic>> get unidadesAtivas => unidades
+      .where(
+        (u) => u['status_unidade'] == 'ativo',
+      )
+      .toList();
+
+  // ==========================================================
+  // FUNÇÕES AUXILIARES
+  // ==========================================================
+
+  Map<String, dynamic> _converterMapa(
+    dynamic valor,
+  ) {
+    if (valor is! Map) {
+      throw const ApiException(
+        'Formato de resposta inválido.',
+      );
+    }
+
+    return Map<String, dynamic>.from(valor);
+  }
+
+  List<Map<String, dynamic>> _converterLista(
+    dynamic valor,
+  ) {
+    if (valor is! List) {
+      throw const ApiException(
+        'Formato de listagem inválido.',
+      );
+    }
+
+    return valor.map((item) => _converterMapa(item)).toList();
+  }
+
+  bool _sessaoValida(int versao) {
+    return logado && ApiService.possuiSessao && _versaoSessao == versao;
+  }
+
+  String _mensagemErro(
+    Object erro, {
+    String padrao = 'Não foi possível concluir a operação.',
+  }) {
+    if (erro is ApiException) {
+      return erro.mensagem;
+    }
+
+    return padrao;
+  }
+
+  void _tratarErro(
+    Object erro,
+    int versao, {
+    String padrao = 'Não foi possível concluir a operação.',
+  }) {
+    // Ignora respostas pertencentes a sessões anteriores.
+
+    if (_versaoSessao != versao) {
+      return;
+    }
+
+    if (erro is ApiException && erro.sessaoExpirada) {
+      _encerrarSessao(
+        'Sua sessão expirou. Realize o login novamente.',
+        ok: false,
+      );
+
+      return;
+    }
+
+    setFlash(
+      _mensagemErro(
+        erro,
+        padrao: padrao,
+      ),
+      ok: false,
+    );
+  }
+
+  // ==========================================================
+  // CONTROLE DE EXPIRAÇÃO
+  // ==========================================================
+
+  void _iniciarControleSessao() {
+    _timerSessao?.cancel();
+
+    final versao = _versaoSessao;
+    final restante = ApiService.tempoRestante;
+
+    _timerSessao = Timer(
+      restante,
+      () {
+        if (logado && _versaoSessao == versao) {
+          _encerrarSessao(
+            'Sua sessão expirou. Realize o login novamente.',
+            ok: false,
+          );
+        }
+      },
+    );
+  }
+
+  // ==========================================================
+  // ATUALIZAR INFORMAÇÕES DO USUÁRIO
+  // ==========================================================
+
+  void _atualizarUsuario(
+    Map<String, dynamic> usuario,
+  ) {
+    idUsuario = usuario['id_usuario'] as int;
+    idCliente = usuario['id_cliente'] as int;
+
+    nomeUsuario = (usuario['nome_usuario'] ?? '').toString();
+
+    emailUsuario = (usuario['email_usuario'] ?? '').toString();
+
+    tipoUsuario = (usuario['tipo_usuario'] ?? '').toString();
+  }
+
+  // ==========================================================
+  // ATUALIZAR INFORMAÇÕES DO CLIENTE
+  // ==========================================================
+
+  void _atualizarCliente(
+    Map<String, dynamic> cliente,
+  ) {
+    nomeCliente = (cliente['nome_cliente'] ?? 'Organização').toString();
+
+    planoCliente = (cliente['plano_cliente'] ?? '').toString();
+
+    limiteUnidades = cliente['limite_unidades'] as int?;
+
+    limiteUsuarios = cliente['limite_usuarios'] as int?;
+  }
+
+  // ==========================================================
+  // DEFINIR UNIDADE ATIVA
+  // ==========================================================
+
+  void _ajustarUnidadeAtiva() {
+    final ativas = unidadesAtivas;
+
+    if (!ativas.any(
+      (u) => u['id_unidade'] == idUnidadeAtiva,
+    )) {
+      idUnidadeAtiva =
+          ativas.isEmpty ? null : ativas.first['id_unidade'] as int;
+    }
+  }
+
+  void _ordenarUnidades() {
+    unidades.sort(
+      (a, b) => (a['nome_unidade'] ?? '').toString().toLowerCase().compareTo(
+            (b['nome_unidade'] ?? '').toString().toLowerCase(),
+          ),
+    );
+  }
 
   // ==========================================================
   // LOGIN
@@ -93,185 +263,335 @@ class SistemaState extends ChangeNotifier {
     String email,
     String senha,
   ) async {
-    if (email.isEmpty || senha.isEmpty) {
+    if (email.trim().isEmpty || senha.isEmpty) {
       return 'Preencha todos os campos.';
     }
 
-    if (tentativasLogin >= 5) {
-      return 'Muitas tentativas falhas. '
-          'Entre em contato com o administrador.';
+    if (_autenticando) {
+      return 'Aguarde a autenticação.';
     }
 
-    try {
-      final resp = await supabase
-          .from('usuarios_sistema')
-          .select()
-          .eq('email_usuario', email.trim())
-          .maybeSingle();
+    // A limitação de tentativas é realizada no servidor.
 
-      if (resp == null) {
-        tentativasLogin++;
+    _limparSessao();
 
-        return 'E-mail ou senha inválidos.';
-      }
+    final versao = _versaoSessao;
 
-      if (resp['status_usuario'] != 'ativo') {
-        return 'Usuário ${resp['status_usuario']}. '
-            'Contate o administrador.';
-      }
-
-      final hash = resp['senha_usuario'] as String;
-
-      if (!BCrypt.checkpw(senha, hash)) {
-        tentativasLogin++;
-
-        try {
-          await supabase
-              .from('usuarios_sistema')
-              .update({
-                'tentativas_login':
-                    (resp['tentativas_login'] ?? 0) + 1,
-              })
-              .eq('id_usuario', resp['id_usuario']);
-        } catch (_) {}
-
-        return 'E-mail ou senha inválidos.';
-      }
-
-      tentativasLogin = 0;
-
-      idUsuario = resp['id_usuario'] as int;
-      idCliente = resp['id_cliente'] as int;
-
-      nomeUsuario = resp['nome_usuario'] as String;
-      emailUsuario = resp['email_usuario'] as String;
-      tipoUsuario = resp['tipo_usuario'] as String;
-
-      senhaHashAtual = hash;
-
-      logado = true;
-
-      try {
-        await supabase
-            .from('usuarios_sistema')
-            .update({
-              'data_ultimo_acesso':
-                  DateTime.now().toIso8601String(),
-              'tentativas_login': 0,
-            })
-            .eq('id_usuario', idUsuario!);
-      } catch (_) {}
-
-      await carregarDados();
-
-      notifyListeners();
-
-      return null;
-
-    } catch (e) {
-      return 'Erro ao conectar: $e';
-    }
-  }
-
-  // ==========================================================
-  // CARREGAMENTO DOS DADOS
-  // ==========================================================
-
-  Future<void> carregarDados() async {
-    if (idCliente == null) return;
-
+    _autenticando = true;
     carregando = true;
 
     notifyListeners();
 
     try {
-      final cli = await supabase
-          .from('clientes')
-          .select()
-          .eq('id_cliente', idCliente!)
-          .maybeSingle();
-
-      nomeCliente =
-          (cli?['nome_cliente'] ?? 'Organização')
-              .toString();
-
-      // Carrega unidades em ordem alfabética.
-      unidades = List<Map<String, dynamic>>.from(
-        await supabase
-            .from('unidades')
-            .select()
-            .eq('id_cliente', idCliente!)
-            .order('nome_unidade', ascending: true),
+      final resposta = await ApiService.login(
+        email: email.trim(),
+        senha: senha,
       );
 
-      // Carrega salas.
-      salas = List<Map<String, dynamic>>.from(
-        await supabase
-            .from('salas')
-            .select()
-            .eq('id_cliente', idCliente!),
-      );
-
-      // Carrega cursos.
-      cursos = List<Map<String, dynamic>>.from(
-        await supabase
-            .from('cursos')
-            .select()
-            .eq('id_cliente', idCliente!),
-      );
-
-      // Carrega cronograma.
-      aulas = List<Map<String, dynamic>>.from(
-        await supabase
-            .from('cronograma')
-            .select()
-            .eq('id_cliente', idCliente!),
-      );
-
-      // Carrega recessos.
-      recessos = List<Map<String, dynamic>>.from(
-        await supabase
-            .from('recessos')
-            .select()
-            .eq('id_cliente', idCliente!),
-      );
-
-      // Carrega usuários.
-      usuarios = List<Map<String, dynamic>>.from(
-        await supabase
-            .from('usuarios_sistema')
-            .select()
-            .eq('id_cliente', idCliente!),
-      );
-
-      // ======================================================
-      // SELEÇÃO DA UNIDADE ATIVA
-      // ======================================================
-
-      final ativas = unidadesAtivas;
-
-      final unidadeAtualValida = ativas.any(
-        (u) => u['id_unidade'] == idUnidadeAtiva,
-      );
-
-      // Caso a unidade selecionada não exista ou esteja
-      // inativa, seleciona a primeira unidade ativa.
-      if (!unidadeAtualValida) {
-        idUnidadeAtiva = ativas.isNotEmpty
-            ? ativas.first['id_unidade'] as int
-            : null;
+      if (_versaoSessao != versao) {
+        return 'Autenticação cancelada.';
       }
 
-    } catch (e) {
+      final usuario = _converterMapa(
+        resposta['usuario'],
+      );
+
+      final cliente = _converterMapa(
+        resposta['cliente'],
+      );
+
+      _atualizarUsuario(usuario);
+      _atualizarCliente(cliente);
+
+      tentativasLogin = 0;
+
+      logado = true;
+      carregando = false;
+
+      _iniciarControleSessao();
+
+      // Carrega os dados iniciais pela siga-api.
+
+      final carregou = await _carregarDadosInterno();
+
+      if (_versaoSessao != versao) {
+        return 'Sua sessão foi encerrada.';
+      }
+
+      if (!carregou || !ApiService.possuiSessao) {
+        _limparSessao();
+
+        notifyListeners();
+
+        return 'Não foi possível carregar os dados '
+            'do sistema. Tente novamente.';
+      }
+
+      notifyListeners();
+
+      return null;
+    } catch (erro) {
+      if (_versaoSessao != versao) {
+        return 'Autenticação cancelada.';
+      }
+
+      final mensagem = _mensagemErro(
+        erro,
+        padrao: 'Erro ao realizar o login.',
+      );
+
+      _limparSessao();
+
+      notifyListeners();
+
+      return mensagem;
+    } finally {
+      if (_versaoSessao == versao) {
+        _autenticando = false;
+        carregando = false;
+
+        notifyListeners();
+      }
+    }
+  }
+
+  // ==========================================================
+  // CARREGAMENTO INDEPENDENTE DAS UNIDADES
+  // ==========================================================
+
+  Future<bool> carregarUnidades() async {
+    if (!logado || idCliente == null) {
       setFlash(
-        'Erro ao carregar dados: $e',
+        'Nenhuma organização vinculada ao usuário.',
         ok: false,
       );
 
-    } finally {
-      carregando = false;
+      return false;
+    }
 
-      notifyListeners();
+    if (!ApiService.possuiSessao) {
+      _encerrarSessao(
+        'Sua sessão expirou. Realize o login novamente.',
+        ok: false,
+      );
+
+      return false;
+    }
+
+    if (carregandoUnidades || carregando) {
+      return false;
+    }
+
+    final versao = _versaoSessao;
+
+    carregandoUnidades = true;
+    erroUnidades = null;
+
+    notifyListeners();
+
+    try {
+      final resposta = await ApiService.listarUnidades();
+
+      if (!_sessaoValida(versao)) {
+        return false;
+      }
+
+      unidades = resposta;
+
+      _ordenarUnidades();
+      _ajustarUnidadeAtiva();
+
+      debugPrint(
+        '[UNIDADES] Total encontrado: ${unidades.length}',
+      );
+
+      debugPrint(
+        '[UNIDADES] Unidade ativa: $idUnidadeAtiva',
+      );
+
+      return true;
+    } catch (erro) {
+      if (_versaoSessao == versao) {
+        erroUnidades = _mensagemErro(
+          erro,
+          padrao: 'Não foi possível carregar as unidades. '
+              'Tente atualizar.',
+        );
+
+        _tratarErro(
+          erro,
+          versao,
+          padrao: erroUnidades!,
+        );
+      }
+
+      return false;
+    } finally {
+      if (_versaoSessao == versao) {
+        carregandoUnidades = false;
+
+        notifyListeners();
+      }
+    }
+  }
+
+  // ==========================================================
+  // CARREGAMENTO GERAL DOS DADOS
+  // ==========================================================
+
+  Future<void> carregarDados() async {
+    await _carregarDadosInterno();
+  }
+
+  Future<bool> _carregarDadosInterno() async {
+    if (!logado || idCliente == null) {
+      return false;
+    }
+
+    if (!ApiService.possuiSessao) {
+      _encerrarSessao(
+        'Sua sessão expirou. Realize o login novamente.',
+        ok: false,
+      );
+
+      return false;
+    }
+
+    if (carregando || carregandoUnidades) {
+      return false;
+    }
+
+    final versao = _versaoSessao;
+
+    carregando = true;
+    carregandoUnidades = true;
+    erroUnidades = null;
+
+    notifyListeners();
+
+    try {
+      final dados = await ApiService.carregarDados();
+
+      if (!_sessaoValida(versao)) {
+        return false;
+      }
+
+      // Converte todos os dados antes de atualizar o estado.
+
+      final cliente = _converterMapa(
+        dados['cliente'],
+      );
+
+      final usuario = _converterMapa(
+        dados['usuario'],
+      );
+
+      final novasUnidades = _converterLista(
+        dados['unidades'],
+      );
+
+      final novasSalas = _converterLista(
+        dados['salas'],
+      );
+
+      final novosCursos = _converterLista(
+        dados['cursos'],
+      );
+
+      final novasAulas = _converterLista(
+        dados['aulas'],
+      );
+
+      final novosRecessos = _converterLista(
+        dados['recessos'],
+      );
+
+      final novosUsuarios = _converterLista(
+        dados['usuarios'],
+      );
+
+      // Confere se a resposta pertence à sessão atual.
+
+      if (usuario['id_usuario'] != idUsuario ||
+          usuario['id_cliente'] != idCliente ||
+          cliente['id_cliente'] != idCliente) {
+        _encerrarSessao(
+          'Os dados da sessão foram alterados. '
+          'Realize o login novamente.',
+          ok: false,
+        );
+
+        return false;
+      }
+
+      _atualizarUsuario(usuario);
+      _atualizarCliente(cliente);
+
+      unidades = novasUnidades;
+      salas = novasSalas;
+      cursos = novosCursos;
+      aulas = novasAulas;
+      recessos = novosRecessos;
+      usuarios = novosUsuarios;
+
+      _ordenarUnidades();
+      _ajustarUnidadeAtiva();
+
+      // Registros de diagnóstico sem senhas ou tokens.
+
+      debugPrint('[API] Carregamento geral concluído.');
+
+      debugPrint(
+        '[API] Unidades: ${unidades.length}',
+      );
+
+      debugPrint(
+        '[API] Salas: ${salas.length}',
+      );
+
+      debugPrint(
+        '[API] Cursos: ${cursos.length}',
+      );
+
+      debugPrint(
+        '[API] Aulas: ${aulas.length}',
+      );
+
+      debugPrint(
+        '[API] Recessos: ${recessos.length}',
+      );
+
+      debugPrint(
+        '[API] Usuários: ${usuarios.length}',
+      );
+
+      debugPrint(
+        '[API] Unidade ativa: $idUnidadeAtiva',
+      );
+
+      return true;
+    } catch (erro) {
+      if (_versaoSessao == versao) {
+        erroUnidades = _mensagemErro(
+          erro,
+          padrao: 'Não foi possível carregar os dados.',
+        );
+
+        _tratarErro(
+          erro,
+          versao,
+          padrao: erroUnidades!,
+        );
+      }
+
+      return false;
+    } finally {
+      if (_versaoSessao == versao) {
+        carregando = false;
+        carregandoUnidades = false;
+
+        notifyListeners();
+      }
     }
   }
 
@@ -281,9 +601,7 @@ class SistemaState extends ChangeNotifier {
 
   void trocarUnidade(int novoId) {
     final unidadeValida = unidades.any(
-      (u) =>
-          u['id_unidade'] == novoId &&
-          u['status_unidade'] == 'ativo',
+      (u) => u['id_unidade'] == novoId && u['status_unidade'] == 'ativo',
     );
 
     if (!unidadeValida) {
@@ -301,10 +619,24 @@ class SistemaState extends ChangeNotifier {
   }
 
   // ==========================================================
-  // LOGOUT
+  // LIMPAR DADOS DA SESSÃO
   // ==========================================================
 
-  void logout() {
+  void _limparSessao() {
+    _versaoSessao++;
+
+    _timerSessao?.cancel();
+    _timerSessao = null;
+
+    ApiService.logout();
+
+    _autenticando = false;
+
+    carregando = false;
+    carregandoUnidades = false;
+
+    erroUnidades = null;
+
     logado = false;
 
     idUsuario = null;
@@ -315,7 +647,13 @@ class SistemaState extends ChangeNotifier {
     emailUsuario = '';
     tipoUsuario = '';
     nomeCliente = '';
-    senhaHashAtual = '';
+
+    planoCliente = '';
+
+    limiteUnidades = null;
+    limiteUsuarios = null;
+
+    tentativasLogin = 0;
 
     unidades = [];
     salas = [];
@@ -324,9 +662,29 @@ class SistemaState extends ChangeNotifier {
     recessos = [];
     usuarios = [];
 
+    flashMsg = null;
+    flashOk = true;
+  }
+
+  void _encerrarSessao(
+    String mensagem, {
+    bool ok = true,
+  }) {
+    _limparSessao();
+
     setFlash(
+      mensagem,
+      ok: ok,
+    );
+  }
+
+  // ==========================================================
+  // LOGOUT
+  // ==========================================================
+
+  void logout() {
+    _encerrarSessao(
       'Você saiu do sistema com sucesso.',
-      ok: true,
     );
   }
 
@@ -372,50 +730,132 @@ class SistemaState extends ChangeNotifier {
   // ==========================================================
 
   static const _ufsValidas = [
-    'AC', 'AL', 'AP', 'AM',
-    'BA', 'CE', 'DF', 'ES',
-    'GO', 'MA', 'MT', 'MS',
-    'MG', 'PA', 'PB', 'PR',
-    'PE', 'PI', 'RJ', 'RN',
-    'RS', 'RO', 'RR', 'SC',
-    'SP', 'SE', 'TO',
+    'AC',
+    'AL',
+    'AP',
+    'AM',
+    'BA',
+    'CE',
+    'DF',
+    'ES',
+    'GO',
+    'MA',
+    'MT',
+    'MS',
+    'MG',
+    'PA',
+    'PB',
+    'PR',
+    'PE',
+    'PI',
+    'RJ',
+    'RN',
+    'RS',
+    'RO',
+    'RR',
+    'SC',
+    'SP',
+    'SE',
+    'TO',
   ];
 
   // ==========================================================
-  // VERIFICAR VÍNCULOS DA UNIDADE
+  // AUXILIAR PARA OPERAÇÕES DE ESCRITA
   // ==========================================================
 
-  Future<String?> _verificarVinculosUnidade(
-    int id,
-    int cliente,
-  ) async {
-    final tabelas = {
-      'salas': 'salas',
-      'cursos': 'cursos',
-      'funcionarios': 'funcionários',
-    };
+  Future<bool> _executarOperacao({
+    required Future<void> Function() operacao,
+    required String mensagemSucesso,
+    required String mensagemErro,
+  }) async {
+    if (!logado) {
+      setFlash(
+        'Realize o login para continuar.',
+        ok: false,
+      );
 
-    for (final tabela in tabelas.entries) {
-      final registros = await supabase
-          .from(tabela.key)
-          .select('id_unidade')
-          .eq('id_unidade', id)
-          .eq('id_cliente', cliente)
-          .limit(1);
+      return false;
+    }
 
-      if (registros.isNotEmpty) {
-        return 'Não é possível inativar esta unidade. '
-            'Existem ${tabela.value} vinculados a ela.';
+    if (!ApiService.possuiSessao) {
+      _encerrarSessao(
+        'Sua sessão expirou. Realize o login novamente.',
+        ok: false,
+      );
+
+      return false;
+    }
+
+    if (carregando || carregandoUnidades) {
+      setFlash(
+        'Existe um carregamento em andamento.',
+        ok: false,
+      );
+
+      return false;
+    }
+
+    final versao = _versaoSessao;
+
+    carregando = true;
+
+    notifyListeners();
+
+    try {
+      await operacao();
+
+      if (!_sessaoValida(versao)) {
+        return false;
+      }
+    } catch (erro) {
+      _tratarErro(
+        erro,
+        versao,
+        padrao: mensagemErro,
+      );
+
+      return false;
+    } finally {
+      if (_versaoSessao == versao) {
+        carregando = false;
+
+        notifyListeners();
       }
     }
 
-    return null;
+    if (!_sessaoValida(versao)) {
+      return false;
+    }
+
+    // A gravação foi confirmada pelo servidor.
+    // Agora atualizamos as listagens.
+
+    final atualizado = await _carregarDadosInterno();
+
+    if (_versaoSessao != versao) {
+      return true;
+    }
+
+    if (atualizado) {
+      setFlash(mensagemSucesso);
+    } else {
+      setFlash(
+        '$mensagemSucesso '
+        'Não foi possível atualizar a listagem. '
+        'Atualize os dados manualmente.',
+        ok: false,
+      );
+    }
+
+    // Não informa falha de gravação apenas porque
+    // a atualização posterior da listagem falhou.
+
+    return true;
   }
 
   // ==========================================================
   // CRIAR UNIDADE
   // ==========================================================
-  // Mantido para compatibilidade com outros arquivos.
 
   Future<bool> criarUnidade({
     required String nome,
@@ -454,8 +894,6 @@ class SistemaState extends ChangeNotifier {
     String status = 'ativo',
     String fuso = 'America/Sao_Paulo',
   }) async {
-
-    // Verifica a permissão administrativa.
     if (!_podeGerenciarUnidades) {
       setFlash(
         'Você não possui permissão para gerenciar unidades.',
@@ -465,11 +903,9 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    final cliente = idCliente!;
-
-    // ======================================================
+    // ========================================================
     // NORMALIZAÇÃO DOS DADOS
-    // ======================================================
+    // ========================================================
 
     nome = nome.trim();
     cidade = cidade.trim();
@@ -479,14 +915,11 @@ class SistemaState extends ChangeNotifier {
     telefone = telefone.trim();
     email = email.trim();
 
-    // ======================================================
-    // VALIDAÇÃO DOS CAMPOS OBRIGATÓRIOS
-    // ======================================================
+    // ========================================================
+    // CAMPOS OBRIGATÓRIOS
+    // ========================================================
 
-    if (nome.isEmpty ||
-        cidade.isEmpty ||
-        estado.isEmpty ||
-        endereco.isEmpty) {
+    if (nome.isEmpty || cidade.isEmpty || estado.isEmpty || endereco.isEmpty) {
       setFlash(
         'Preencha todos os campos obrigatórios.',
         ok: false,
@@ -495,9 +928,9 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    // ======================================================
-    // VALIDAÇÃO DOS LIMITES DO BANCO
-    // ======================================================
+    // ========================================================
+    // LIMITES DOS CAMPOS
+    // ========================================================
 
     if (nome.length > 100) {
       setFlash(
@@ -544,9 +977,9 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    // ======================================================
-    // VALIDAÇÃO DA UF
-    // ======================================================
+    // ========================================================
+    // VALIDAR UF
+    // ========================================================
 
     if (!_ufsValidas.contains(estado)) {
       setFlash(
@@ -557,9 +990,9 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    // ======================================================
-    // VALIDAÇÃO DO E-MAIL
-    // ======================================================
+    // ========================================================
+    // VALIDAR E-MAIL
+    // ========================================================
 
     if (email.isNotEmpty &&
         !RegExp(
@@ -573,9 +1006,30 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    // ======================================================
-    // VALIDAÇÃO DO STATUS
-    // ======================================================
+    // ========================================================
+    // VALIDAR TELEFONE
+    // ========================================================
+
+    if (telefone.isNotEmpty) {
+      final numeros = telefone.replaceAll(
+        RegExp(r'\D'),
+        '',
+      );
+
+      if (!RegExp(r'^[0-9()+\s-]+$').hasMatch(telefone) ||
+          ![10, 11].contains(numeros.length)) {
+        setFlash(
+          'Informe um telefone válido.',
+          ok: false,
+        );
+
+        return false;
+      }
+    }
+
+    // ========================================================
+    // VALIDAR STATUS
+    // ========================================================
 
     if (!['ativo', 'inativo'].contains(status)) {
       setFlash(
@@ -586,9 +1040,9 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    // ======================================================
-    // VALIDAÇÃO DO FUSO HORÁRIO
-    // ======================================================
+    // ========================================================
+    // VALIDAR FUSO HORÁRIO
+    // ========================================================
 
     if (!_fusosValidos.contains(fuso)) {
       setFlash(
@@ -599,142 +1053,38 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    try {
+    // ========================================================
+    // ENVIAR DADOS PARA A API
+    // ========================================================
 
-      // ====================================================
-      // VERIFICAÇÃO DE NOMES DUPLICADOS
-      // ====================================================
+    // A API realiza as verificações definitivas:
+    //
+    // - Permissões do usuário;
+    // - Organização;
+    // - Limite de unidades;
+    // - Nomes duplicados;
+    // - Vínculos da unidade;
+    // - Cadastro ou edição.
 
-      final duplicados = await supabase
-          .from('unidades')
-          .select('id_unidade')
-          .eq('id_cliente', cliente)
-          .eq('nome_unidade', nome);
-
-      final nomeDuplicado = duplicados.any(
-        (u) => u['id_unidade'] != id,
-      );
-
-      if (nomeDuplicado) {
-        setFlash(
-          'Já existe uma unidade com este nome '
-          'nesta organização.',
-          ok: false,
+    return _executarOperacao(
+      operacao: () async {
+        await ApiService.salvarUnidade(
+          id: id,
+          nome: nome,
+          cidade: cidade,
+          estado: estado,
+          endereco: endereco,
+          telefone: telefone,
+          email: email,
+          status: status,
+          fuso: fuso,
         );
-
-        return false;
-      }
-
-      // ====================================================
-      // VERIFICAÇÕES PARA EDIÇÃO
-      // ====================================================
-
-      if (id != null) {
-        final unidadeAtual = await supabase
-            .from('unidades')
-            .select('id_unidade, status_unidade')
-            .eq('id_cliente', cliente)
-            .eq('id_unidade', id)
-            .maybeSingle();
-
-        if (unidadeAtual == null) {
-          setFlash(
-            'Unidade não encontrada.',
-            ok: false,
-          );
-
-          return false;
-        }
-
-        // Impede a inativação pelo formulário de edição
-        // caso existam registros vinculados.
-        if (unidadeAtual['status_unidade'] == 'ativo' &&
-            status == 'inativo') {
-
-          final erroVinculo =
-              await _verificarVinculosUnidade(
-            id,
-            cliente,
-          );
-
-          if (erroVinculo != null) {
-            setFlash(
-              erroVinculo,
-              ok: false,
-            );
-
-            return false;
-          }
-        }
-      }
-
-      // ====================================================
-      // DADOS QUE SERÃO ENVIADOS AO BANCO
-      // ====================================================
-
-      final dados = <String, dynamic>{
-        'nome_unidade': nome,
-        'cidade_unidade': cidade,
-        'estado_unidade': estado,
-        'endereco_unidade': endereco,
-
-        'telefone_unidade':
-            telefone.isEmpty ? null : telefone,
-
-        'email_unidade':
-            email.isEmpty ? null : email,
-
-        'status_unidade': status,
-        'fuso': fuso,
-
-        'id_cliente': cliente,
-      };
-
-      // ====================================================
-      // CADASTRO
-      // ====================================================
-
-      if (id == null) {
-        await supabase
-            .from('unidades')
-            .insert(dados)
-            .select('id_unidade')
-            .single();
-
-      // ====================================================
-      // EDIÇÃO
-      // ====================================================
-
-      } else {
-        await supabase
-            .from('unidades')
-            .update(dados)
-            .eq('id_unidade', id)
-            .eq('id_cliente', cliente)
-            .select('id_unidade')
-            .single();
-      }
-
-      setFlash(
-        id == null
-            ? 'Unidade cadastrada com sucesso.'
-            : 'Unidade atualizada com sucesso.',
-      );
-
-      // Atualiza os dados exibidos no sistema.
-      await carregarDados();
-
-      return true;
-
-    } catch (_) {
-      setFlash(
-        'Não foi possível salvar a unidade. '
-        'Verifique os dados, a conexão e as permissões.',
-        ok: false,
-      );
-
-      return false;
-    }
+      },
+      mensagemSucesso: id == null
+          ? 'Unidade cadastrada com sucesso.'
+          : 'Unidade atualizada com sucesso.',
+      mensagemErro: 'Não foi possível salvar a unidade.',
+    );
   }
 
   // ==========================================================
@@ -744,7 +1094,6 @@ class SistemaState extends ChangeNotifier {
   Future<void> toggleUnidade(
     Map<String, dynamic> u,
   ) async {
-
     if (!_podeGerenciarUnidades) {
       setFlash(
         'Você não possui permissão para alterar unidades.',
@@ -754,76 +1103,31 @@ class SistemaState extends ChangeNotifier {
       return;
     }
 
-    final cliente = idCliente!;
+    final id = u['id_unidade'];
 
-    try {
-      final id = u['id_unidade'] as int;
-
-      // Consulta o status atual diretamente no banco.
-      final unidadeAtual = await supabase
-          .from('unidades')
-          .select('id_unidade, status_unidade')
-          .eq('id_unidade', id)
-          .eq('id_cliente', cliente)
-          .maybeSingle();
-
-      if (unidadeAtual == null) {
-        setFlash(
-          'Unidade não encontrada.',
-          ok: false,
-        );
-
-        return;
-      }
-
-      final novoStatus =
-          unidadeAtual['status_unidade'] == 'ativo'
-              ? 'inativo'
-              : 'ativo';
-
-      // Verifica vínculos antes de inativar.
-      if (novoStatus == 'inativo') {
-        final erroVinculo =
-            await _verificarVinculosUnidade(
-          id,
-          cliente,
-        );
-
-        if (erroVinculo != null) {
-          setFlash(
-            erroVinculo,
-            ok: false,
-          );
-
-          return;
-        }
-      }
-
-      // Atualiza o status no banco.
-      await supabase
-          .from('unidades')
-          .update({
-            'status_unidade': novoStatus,
-          })
-          .eq('id_unidade', id)
-          .eq('id_cliente', cliente)
-          .select('id_unidade')
-          .single();
-
+    if (id is! int) {
       setFlash(
-        novoStatus == 'ativo'
-            ? 'Unidade ativada com sucesso.'
-            : 'Unidade inativada com sucesso.',
-      );
-
-      await carregarDados();
-
-    } catch (_) {
-      setFlash(
-        'Não foi possível alterar o status da unidade.',
+        'Identificador da unidade inválido.',
         ok: false,
       );
+
+      return;
     }
+
+    final novoStatus = u['status_unidade'] == 'ativo' ? 'inativo' : 'ativo';
+
+    await _executarOperacao(
+      operacao: () async {
+        await ApiService.alterarStatusUnidade(
+          idUnidade: id,
+          status: novoStatus,
+        );
+      },
+      mensagemSucesso: novoStatus == 'ativo'
+          ? 'Unidade ativada com sucesso.'
+          : 'Unidade inativada com sucesso.',
+      mensagemErro: 'Não foi possível alterar o status da unidade.',
+    );
   }
 
   // ==========================================================
@@ -836,8 +1140,18 @@ class SistemaState extends ChangeNotifier {
     required int capacidade,
     required int andar,
   }) async {
+    if (!_podeGerenciar) {
+      setFlash(
+        'Você não possui permissão para cadastrar salas.',
+        ok: false,
+      );
 
-    if (idUnidadeAtiva == null) {
+      return false;
+    }
+
+    final unidade = idUnidadeAtiva;
+
+    if (unidade == null) {
       setFlash(
         'Selecione uma unidade ativa.',
         ok: false,
@@ -846,29 +1160,72 @@ class SistemaState extends ChangeNotifier {
       return false;
     }
 
-    try {
-      await supabase.from('salas').insert({
-        'id_unidade': idUnidadeAtiva,
-        'id_cliente': idCliente!,
-        'andar_sala': andar,
-        'numero_sala': numero,
-        'tipo_sala': tipo,
-        'capacidade_sala': capacidade,
-        'status_sala': 'disponivel',
-      });
-
-      await carregarDados();
-
-      return true;
-
-    } catch (e) {
+    if (numero <= 0 || capacidade <= 0 || tipo.trim().isEmpty) {
       setFlash(
-        'Erro ao criar sala: $e',
+        'Informe os dados válidos da sala.',
         ok: false,
       );
 
       return false;
     }
+
+    return _executarOperacao(
+      operacao: () async {
+        await ApiService.salvarSala(
+          idUnidade: unidade,
+          andar: andar,
+          numero: numero,
+          tipo: tipo,
+          capacidade: capacidade,
+          status: 'disponivel',
+        );
+      },
+      mensagemSucesso: 'Sala cadastrada com sucesso.',
+      mensagemErro: 'Não foi possível cadastrar a sala.',
+    );
+  }
+
+  // ==========================================================
+  // EDITAR SALA
+  // ==========================================================
+
+  Future<bool> editarSala({
+    required int id,
+    required int idUnidade,
+    required int numero,
+    required String tipo,
+    required int capacidade,
+    required int andar,
+    String? recursos,
+    String? descricao,
+    String status = 'disponivel',
+  }) async {
+    if (!_podeGerenciar) {
+      setFlash(
+        'Você não possui permissão para editar salas.',
+        ok: false,
+      );
+
+      return false;
+    }
+
+    return _executarOperacao(
+      operacao: () async {
+        await ApiService.salvarSala(
+          id: id,
+          idUnidade: idUnidade,
+          andar: andar,
+          numero: numero,
+          tipo: tipo,
+          capacidade: capacidade,
+          recursos: recursos,
+          descricao: descricao,
+          status: status,
+        );
+      },
+      mensagemSucesso: 'Sala atualizada com sucesso.',
+      mensagemErro: 'Não foi possível atualizar a sala.',
+    );
   }
 
   // ==========================================================
@@ -876,21 +1233,24 @@ class SistemaState extends ChangeNotifier {
   // ==========================================================
 
   Future<void> deletarSala(int idSala) async {
-    try {
-      await supabase
-          .from('salas')
-          .delete()
-          .eq('id_sala', idSala)
-          .eq('id_cliente', idCliente!);
-
-      await carregarDados();
-
-    } catch (e) {
+    if (!possuiSessao || tipoUsuario != 'admin_cliente') {
       setFlash(
-        'Erro ao excluir sala: $e',
+        'Você não possui permissão para excluir salas.',
         ok: false,
       );
+
+      return;
     }
+
+    await _executarOperacao(
+      operacao: () async {
+        await ApiService.excluirSala(
+          idSala: idSala,
+        );
+      },
+      mensagemSucesso: 'Sala excluída com sucesso.',
+      mensagemErro: 'Não foi possível excluir a sala.',
+    );
   }
 
   // ==========================================================
@@ -901,23 +1261,39 @@ class SistemaState extends ChangeNotifier {
     int idSala,
     String novoStatus,
   ) async {
-    try {
-      await supabase
-          .from('salas')
-          .update({
-            'status_sala': novoStatus,
-          })
-          .eq('id_sala', idSala)
-          .eq('id_cliente', idCliente!);
-
-      await carregarDados();
-
-    } catch (e) {
+    if (!_podeGerenciar) {
       setFlash(
-        'Erro: $e',
+        'Você não possui permissão para alterar salas.',
         ok: false,
       );
+
+      return;
     }
+
+    if (![
+      'disponivel',
+      'ocupada',
+      'manutencao',
+      'inativa',
+    ].contains(novoStatus)) {
+      setFlash(
+        'Status da sala inválido.',
+        ok: false,
+      );
+
+      return;
+    }
+
+    await _executarOperacao(
+      operacao: () async {
+        await ApiService.alterarStatusSala(
+          idSala: idSala,
+          status: novoStatus,
+        );
+      },
+      mensagemSucesso: 'Status da sala atualizado.',
+      mensagemErro: 'Não foi possível alterar a sala.',
+    );
   }
 
   // ==========================================================
@@ -927,28 +1303,47 @@ class SistemaState extends ChangeNotifier {
   Future<void> toggleCurso(
     Map<String, dynamic> c,
   ) async {
-    final novo =
-        c['status_curso'] == 'ativo'
-            ? 'inativo'
-            : 'ativo';
-
-    try {
-      await supabase
-          .from('cursos')
-          .update({
-            'status_curso': novo,
-          })
-          .eq('id_curso', c['id_curso'])
-          .eq('id_cliente', idCliente!);
-
-      await carregarDados();
-
-    } catch (e) {
+    if (!_podeGerenciar) {
       setFlash(
-        'Erro: $e',
+        'Você não possui permissão para alterar cursos.',
         ok: false,
       );
+
+      return;
     }
+
+    final id = c['id_curso'];
+
+    if (id is! int) {
+      setFlash(
+        'Identificador do curso inválido.',
+        ok: false,
+      );
+
+      return;
+    }
+
+    if (c['status_curso'] == 'concluido') {
+      setFlash(
+        'O curso já foi concluído.',
+        ok: false,
+      );
+
+      return;
+    }
+
+    final novoStatus = c['status_curso'] == 'ativo' ? 'inativo' : 'ativo';
+
+    await _executarOperacao(
+      operacao: () async {
+        await ApiService.alterarStatusCurso(
+          idCurso: id,
+          status: novoStatus,
+        );
+      },
+      mensagemSucesso: 'Status do curso atualizado.',
+      mensagemErro: 'Não foi possível alterar o curso.',
+    );
   }
 
   // ==========================================================
@@ -958,23 +1353,24 @@ class SistemaState extends ChangeNotifier {
   Future<void> marcarAulaRealizada(
     int idAula,
   ) async {
-    try {
-      await supabase
-          .from('cronograma')
-          .update({
-            'status_aula': 'realizada',
-          })
-          .eq('id_aula', idAula)
-          .eq('id_cliente', idCliente!);
-
-      await carregarDados();
-
-    } catch (e) {
+    if (!_podeGerenciar) {
       setFlash(
-        'Erro: $e',
+        'Você não possui permissão para alterar aulas.',
         ok: false,
       );
+
+      return;
     }
+
+    await _executarOperacao(
+      operacao: () async {
+        await ApiService.marcarAulaRealizada(
+          idAula: idAula,
+        );
+      },
+      mensagemSucesso: 'Aula marcada como realizada.',
+      mensagemErro: 'Não foi possível atualizar a aula.',
+    );
   }
 
   // ==========================================================
@@ -985,23 +1381,48 @@ class SistemaState extends ChangeNotifier {
     int idUsuario,
     String status,
   ) async {
-    try {
-      await supabase
-          .from('usuarios_sistema')
-          .update({
-            'status_usuario': status,
-          })
-          .eq('id_usuario', idUsuario)
-          .eq('id_cliente', idCliente!);
-
-      await carregarDados();
-
-    } catch (e) {
+    if (!possuiSessao || tipoUsuario != 'admin_cliente') {
       setFlash(
-        'Erro: $e',
+        'Você não possui permissão para alterar usuários.',
         ok: false,
       );
+
+      return;
     }
+
+    if (idUsuario == this.idUsuario) {
+      setFlash(
+        'Não é permitido alterar seu próprio status.',
+        ok: false,
+      );
+
+      return;
+    }
+
+    if (![
+      'ativo',
+      'inativo',
+      'pendente',
+      'bloqueado',
+    ].contains(status)) {
+      setFlash(
+        'Status do usuário inválido.',
+        ok: false,
+      );
+
+      return;
+    }
+
+    await _executarOperacao(
+      operacao: () async {
+        await ApiService.alterarStatusUsuario(
+          idUsuario: idUsuario,
+          status: status,
+        );
+      },
+      mensagemSucesso: 'Status do usuário atualizado.',
+      mensagemErro: 'Não foi possível alterar o usuário.',
+    );
   }
 
   // ==========================================================
@@ -1012,9 +1433,17 @@ class SistemaState extends ChangeNotifier {
     String atual,
     String nova,
   ) async {
+    if (!possuiSessao) {
+      _encerrarSessao(
+        'Sua sessão expirou. Realize o login novamente.',
+        ok: false,
+      );
 
-    if (!BCrypt.checkpw(atual, senhaHashAtual)) {
-      return 'A senha atual está incorreta.';
+      return 'Sua sessão expirou.';
+    }
+
+    if (atual.isEmpty || nova.isEmpty) {
+      return 'Preencha todos os campos.';
     }
 
     if (nova.length < 6 ||
@@ -1030,26 +1459,75 @@ class SistemaState extends ChangeNotifier {
       return 'A nova senha não pode ser igual à atual.';
     }
 
-    final novoHash = BCrypt.hashpw(
-      nova,
-      BCrypt.gensalt(),
-    );
+    if (carregando || carregandoUnidades) {
+      return 'Existe uma operação em andamento.';
+    }
+
+    final versao = _versaoSessao;
+
+    carregando = true;
+
+    notifyListeners();
 
     try {
-      await supabase
-          .from('usuarios_sistema')
-          .update({
-            'senha_usuario': novoHash,
-          })
-          .eq('id_usuario', idUsuario!);
+      // A validação BCrypt será realizada pelo servidor.
+      // Nenhum hash de senha será recebido pelo Flutter.
 
-      senhaHashAtual = novoHash;
+      await ApiService.alterarSenha(
+        senhaAtual: atual,
+        novaSenha: nova,
+      );
+
+      if (_versaoSessao != versao) {
+        return null;
+      }
+
+      _encerrarSessao(
+        'Senha alterada com sucesso. '
+        'Realize o login novamente.',
+      );
 
       return null;
+    } catch (erro) {
+      if (_versaoSessao != versao) {
+        return 'A sessão foi encerrada.';
+      }
 
-    } catch (e) {
-      return 'Erro ao salvar: $e';
+      final mensagem = _mensagemErro(
+        erro,
+        padrao: 'Não foi possível alterar a senha.',
+      );
+
+      if (erro is ApiException && erro.sessaoExpirada) {
+        _encerrarSessao(
+          'Sua sessão expirou. Realize o login novamente.',
+          ok: false,
+        );
+      }
+
+      return mensagem;
+    } finally {
+      if (_versaoSessao == versao) {
+        carregando = false;
+
+        notifyListeners();
+      }
     }
+  }
+
+  // ==========================================================
+  // LIBERAR RECURSOS
+  // ==========================================================
+
+  @override
+  void dispose() {
+    _versaoSessao++;
+
+    _timerSessao?.cancel();
+
+    ApiService.logout();
+
+    super.dispose();
   }
 }
 
