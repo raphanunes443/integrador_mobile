@@ -162,15 +162,26 @@ class _PaginaUsuariosAdmState
   bool _podeAlterarUsuario(
     Map<String, dynamic> usuario,
   ) {
-    if (!_admin) return false;
+    if (!_admin || usuario['id_usuario'] == state.idUsuario) {
+      return false;
+    }
 
-    final ehEu =
-        usuario['id_usuario'] == state.idUsuario;
+    // Contas administrativas só podem ser aprovadas.
+    if (usuario['tipo_usuario'] == 'admin_cliente') {
+      return ['pendente', 'inativo'].contains(usuario['status_usuario']);
+    }
 
-    final outroAdmin =
-        usuario['tipo_usuario'] == 'admin_cliente';
+    return true;
+  }
 
-    return !ehEu && !outroAdmin;
+  bool _podeExecutarStatus(Map<String, dynamic> usuario, String novoStatus) {
+    if (!_podeAlterarUsuario(usuario)) return false;
+    final atual = usuario['status_usuario'];
+    if (usuario['tipo_usuario'] == 'admin_cliente') {
+      return novoStatus == 'ativo' && ['pendente', 'inativo'].contains(atual);
+    }
+    return (novoStatus == 'ativo' && ['pendente', 'inativo', 'bloqueado'].contains(atual)) ||
+        (novoStatus == 'bloqueado' && atual == 'ativo');
   }
 
   // ==========================================================
@@ -246,7 +257,7 @@ class _PaginaUsuariosAdmState
   ) async {
     if (_ocupado ||
         state.carregando ||
-        !_podeAlterarUsuario(usuario)) {
+        !_podeExecutarStatus(usuario, novoStatus)) {
       return;
     }
 
@@ -282,88 +293,21 @@ class _PaginaUsuariosAdmState
     setState(() => _ocupado = true);
 
     try {
-      final confirmar = await showDialog<bool>(
-        context: context,
-
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Colors.white,
-
-          insetPadding: const EdgeInsets.all(16),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-
-          title: Text(
-            '$acao Usuário',
-
-            style: const TextStyle(
-              fontSize: 17,
-
-              fontWeight: FontWeight.w700,
-
-              color: AppColors.textDark,
-            ),
-          ),
-
-          content: Text(
-            'Tem certeza que deseja '
-            '${acao.toLowerCase()} '
-            'o usuário "$nome"?',
-
-            style: const TextStyle(
-              fontSize: 13,
-
-              height: 1.5,
-
-              color: AppColors.textBody,
-            ),
-          ),
-
-          actions: [
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, false),
-
-              child: const Text(
-                'Cancelar',
-
-                style: TextStyle(fontSize: 13),
-              ),
-            ),
-
-            ElevatedButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, true),
-
-              style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    novoStatus == 'bloqueado'
-                        ? AppColors.danger
-                        : AppColors.success,
-
-                foregroundColor: Colors.white,
-
-                minimumSize: const Size(0, 48),
-              ),
-
-              child: Text(
-                acao,
-
-                style: const TextStyle(
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
+      final confirmar = await _confirmarStatus(
+        nome: nome,
+        acao: acao,
+        bloquear: novoStatus == 'bloqueado',
+        administrador: usuario['tipo_usuario'] == 'admin_cliente',
       );
 
       if (confirmar != true || !mounted) {
         return;
       }
 
-      if (!_podeAlterarUsuario(usuario)) {
+      // Revalida a conta atual antes de enviar a operação.
+      final atuais = state.usuarios.where((u) => u['id_usuario'] == idUsuario);
+      if (atuais.isEmpty || !_podeExecutarStatus(atuais.first, novoStatus)) {
+        state.setFlash('O status do usuário mudou. Atualize a lista.', ok: false);
         return;
       }
 
@@ -386,151 +330,321 @@ class _PaginaUsuariosAdmState
   }
 
   // ==========================================================
+  // BOTÕES RESPONSIVOS DOS MODAIS
+  // ==========================================================
+
+  Widget _rodapeModal({
+    required Widget secundario,
+    Widget? principal,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: const BoxDecoration(
+        color: AppColors.bgMain,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (principal == null) {
+          return Align(alignment: Alignment.centerRight, child: secundario);
+        }
+        // Em telas estreitas, cada botão ocupa uma linha inteira.
+        final escala = MediaQuery.textScalerOf(context).scale(1);
+        if (constraints.maxWidth < 380 || escala > 1.2) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [principal, const SizedBox(height: 8), secundario],
+          );
+        }
+        return Row(children: [
+          Expanded(flex: 2, child: secundario),
+          const SizedBox(width: 12),
+          Expanded(flex: 3, child: principal),
+        ]);
+      }),
+    );
+  }
+
+  Widget _botaoSecundario(String texto, VoidCallback onPressed) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.textBody,
+        backgroundColor: Colors.white,
+        side: const BorderSide(color: AppColors.border),
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: Text(texto, textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _botaoPrincipal(String texto, IconData icone, Color cor,
+      VoidCallback onPressed) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: cor, foregroundColor: Colors.white,
+        minimumSize: const Size(0, 48), elevation: 0,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center,
+        children: [Icon(icone, size: 18), const SizedBox(width: 8),
+          Flexible(child: Text(texto, textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)))],
+      ),
+    );
+  }
+
+  // ==========================================================
+  // CONFIRMAÇÃO NO PADRÃO VISUAL DO SIGA
+  // ==========================================================
+
+  Future<bool?> _confirmarStatus({
+    required String nome,
+    required String acao,
+    required bool bloquear,
+    required bool administrador,
+  }) {
+    final cor = bloquear ? AppColors.danger :
+        acao == 'Desbloquear' ? AppColors.primary : AppColors.success;
+    final icone = bloquear ? Icons.block :
+        acao == 'Desbloquear' ? Icons.lock_open_outlined : Icons.check_circle_outline;
+    final efeito = bloquear
+        ? 'O usuário ficará impedido de acessar o sistema.'
+        : administrador
+            ? 'A conta será liberada com privilégios de administrador da organização.'
+            : 'A conta será liberada para acesso ao sistema, mediante credenciais válidas.';
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                color: AppColors.primary,
+                padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                child: Row(children: [
+                  const Icon(Icons.shield_outlined, color: Colors.white, size: 21),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Confirmar operação', style: TextStyle(
+                    color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700))),
+                  IconButton(tooltip: 'Cancelar', color: Colors.white,
+                    onPressed: () => Navigator.pop(ctx, false), icon: const Icon(Icons.close)),
+                ]),
+              ),
+              Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+                CircleAvatar(radius: 30, backgroundColor: cor.withValues(alpha: 0.10),
+                  child: Icon(icone, size: 32, color: cor)),
+                const SizedBox(height: 14),
+                Text('$acao ${administrador ? 'administrador' : 'usuário'}?',
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 18,
+                    fontWeight: FontWeight.w700, color: AppColors.textDark)),
+                const SizedBox(height: 8),
+                Text(nome, textAlign: TextAlign.center, style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textDark)),
+                const SizedBox(height: 12),
+                Container(width: double.infinity, padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: cor.withValues(alpha: 0.08),
+                    border: Border.all(color: cor.withValues(alpha: 0.25)),
+                    borderRadius: BorderRadius.circular(8)),
+                  child: Text(efeito, textAlign: TextAlign.center, style: const TextStyle(
+                    fontSize: 13, height: 1.45, color: AppColors.textBody))),
+              ])),
+              _rodapeModal(
+                secundario: _botaoSecundario('Cancelar', () => Navigator.pop(ctx, false)),
+                principal: _botaoPrincipal('Confirmar ${acao.toLowerCase() == 'aprovar' ? 'aprovação' : bloquear ? 'bloqueio' : 'desbloqueio'}',
+                  icone, cor, () => Navigator.pop(ctx, true)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================================
   // VISUALIZAR DETALHES DO USUÁRIO
   // ==========================================================
 
-  void _verDetalhes(
-    Map<String, dynamic> usuario,
-  ) {
-    final ehEu =
-        usuario['id_usuario'] == state.idUsuario;
+  Future<void> _verDetalhes(Map<String, dynamic> usuario) async {
+    String valor(String campo, {String fallback = 'Não informado'}) {
+      final texto = (usuario[campo] ?? '').toString().trim();
+      return texto.isEmpty ? fallback : texto;
+    }
 
-    final campos = <String, dynamic>{
-      'Nome': usuario['nome_usuario'],
+    final nome = valor('nome_usuario', fallback: 'Usuário');
+    final perfil = _formatarPerfil(usuario['tipo_usuario']);
+    final status = valor('status_usuario', fallback: '');
+    final ehEu = usuario['id_usuario'] == state.idUsuario;
+    final partes = nome.split(RegExp(r'\s+'));
+    final iniciais = (partes.first.characters.first +
+        (partes.length > 1 ? partes.last.characters.first : ''))
+        .toUpperCase();
 
-      'E-mail': usuario['email_usuario'],
+    final podeAlterar = _podeExecutarStatus(
+        usuario, status == 'ativo' ? 'bloqueado' : 'ativo') &&
+        !_ocupado && !state.carregando;
+    final String? acao = !podeAlterar ? null :
+        status == 'pendente' || status == 'inativo' ?
+          (usuario['tipo_usuario'] == 'admin_cliente' ? 'Aprovar administrador' : 'Aprovar usuário') :
+        status == 'ativo' ? 'Bloquear usuário' :
+        status == 'bloqueado' ? 'Desbloquear usuário' : null;
+    final corAcao = status == 'ativo' ? AppColors.danger :
+        status == 'bloqueado' ? AppColors.primary : AppColors.success;
 
-      'Telefone': usuario['telefone_usuario'],
+    Widget tituloSecao(IconData icone, String titulo) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        Icon(icone, size: 18, color: AppColors.primary),
+        const SizedBox(width: 8),
+        Expanded(child: Text(titulo, style: const TextStyle(
+          fontSize: 14, fontWeight: FontWeight.w700,
+          color: AppColors.textDark,
+        ))),
+      ]),
+    );
 
-      'Perfil': _formatarPerfil(
-        usuario['tipo_usuario'],
+    Widget campo(String rotulo, String texto, {IconData? icone}) =>
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (icone != null) ...[
+            Padding(padding: const EdgeInsets.only(top: 3),
+              child: Icon(icone, size: 18, color: AppColors.textMuted)),
+            const SizedBox(width: 10),
+          ],
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(rotulo, style: const TextStyle(fontSize: 11,
+                color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              SelectableText(texto, style: const TextStyle(fontSize: 13,
+                height: 1.35, color: AppColors.textDark)),
+            ],
+          )),
+        ]);
+
+    Widget painel(Widget child) => Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(10),
       ),
+      child: child,
+    );
 
-      'Status': _formatarStatus(
-        usuario['status_usuario'],
-      ),
-
-      'Data de cadastro': _formatarData(
-        usuario['data_cadastro'],
-      ),
-
-      'Último acesso': _formatarData(
-        usuario['data_ultimo_acesso'],
-      ),
-
-      if (ehEu) 'Conta': 'Sua conta',
-    };
-
-    showDialog<void>(
+    final escolhido = await showDialog<String>(
       context: context,
-
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => Dialog(
         backgroundColor: Colors.white,
-
-        insetPadding: const EdgeInsets.all(16),
-
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
-
-        title: const Row(
-          children: [
-            Icon(
-              Icons.person_outline,
-
-              size: 22,
-
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 560,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.88),
+          child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Cabeçalho.
+            Container(
               color: AppColors.primary,
+              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+              child: Row(children: [
+                const Icon(Icons.badge_outlined, color: Colors.white, size: 21),
+                const SizedBox(width: 10),
+                const Expanded(child: Text('Detalhes do Usuário',
+                  style: TextStyle(color: Colors.white, fontSize: 16,
+                    fontWeight: FontWeight.w700))),
+                IconButton(tooltip: 'Fechar', color: Colors.white,
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close)),
+              ]),
             ),
-
-            SizedBox(width: 8),
-
-            Expanded(
-              child: Text(
-                'Detalhes do Usuário',
-
-                style: TextStyle(
-                  fontSize: 17,
-
-                  fontWeight: FontWeight.w700,
-
-                  color: AppColors.textDark,
-                ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    CircleAvatar(radius: 30,
+                      backgroundColor: AppColors.primary.withValues(alpha: 0.10),
+                      child: Text(iniciais, style: const TextStyle(fontSize: 22,
+                        fontWeight: FontWeight.w700, color: AppColors.primary))),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(nome, style: const TextStyle(fontSize: 17,
+                          fontWeight: FontWeight.w700, color: AppColors.textDark)),
+                        const SizedBox(height: 4),
+                        Text(perfil, style: const TextStyle(fontSize: 13,
+                          color: AppColors.textMuted)),
+                        const SizedBox(height: 6),
+                        Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [_status(status), if (ehEu) const Text('Sua conta',
+                            style: TextStyle(fontSize: 11, color: AppColors.primary))]),
+                      ])),
+                  ]),
+                  const SizedBox(height: 16),
+                  const Divider(color: AppColors.border, height: 1),
+                  const SizedBox(height: 16),
+                  tituloSecao(Icons.person_outline, 'Informações pessoais'),
+                  painel(Column(children: [
+                    campo('Nome completo', nome, icone: Icons.person_outline),
+                    const Divider(height: 22, color: AppColors.border),
+                    campo('E-mail', valor('email_usuario'), icone: Icons.email_outlined),
+                    const Divider(height: 22, color: AppColors.border),
+                    campo('Telefone', valor('telefone_usuario'), icone: Icons.phone_outlined),
+                  ])),
+                  const SizedBox(height: 18),
+                  tituloSecao(Icons.shield_outlined, 'Informações de acesso'),
+                  painel(LayoutBuilder(builder: (context, constraints) {
+                    final cadastro = _formatarData(usuario['data_cadastro']);
+                    final acesso = _formatarData(usuario['data_ultimo_acesso']);
+                    final campos = [
+                      campo('Perfil de acesso', perfil),
+                      campo('Status da conta', _formatarStatus(status)),
+                      campo('Data de cadastro', cadastro),
+                      campo('Último acesso', acesso == '—' ? 'Não informado' : acesso),
+                    ];
+                    final largura = constraints.maxWidth < 240
+                        ? constraints.maxWidth : (constraints.maxWidth - 12) / 2;
+                    return Wrap(spacing: 12, runSpacing: 16, children: [
+                      for (final item in campos) SizedBox(width: largura, child: item),
+                    ]);
+                  })),
+                ],
               ),
             ),
-          ],
-        ),
-
-        content: SizedBox(
-          width: 400,
-
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-
-              crossAxisAlignment:
-                  CrossAxisAlignment.stretch,
-
-              children: campos.entries.map((campo) {
-                final valor =
-                    (campo.value ?? '').toString();
-
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    bottom: 12,
-                  ),
-
-                  child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
-
-                    children: [
-                      Text(
-                        campo.key,
-
-                        style: const TextStyle(
-                          fontSize: 11,
-
-                          fontWeight: FontWeight.w600,
-
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-
-                      const SizedBox(height: 4),
-
-                      SelectableText(
-                        valor.isEmpty ? '—' : valor,
-
-                        style: const TextStyle(
-                          fontSize: 13,
-
-                          height: 1.4,
-
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
+            // Rodapé responsivo: ações exclusivamente nos detalhes.
+            _rodapeModal(
+              secundario: _botaoSecundario('Fechar', () => Navigator.pop(ctx)),
+              principal: acao == null ? null : _botaoPrincipal(
+                acao,
+                status == 'ativo' ? Icons.block : status == 'bloqueado'
+                    ? Icons.lock_open_outlined : Icons.check_circle_outline,
+                corAcao,
+                () => Navigator.pop(ctx, status == 'ativo' ? 'bloqueado' : 'ativo'),
+              ),
             ),
+          ]),
           ),
         ),
-
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-
-            child: const Text(
-              'Fechar',
-
-              style: TextStyle(fontSize: 13),
-            ),
-          ),
-        ],
       ),
     );
+
+    if (!mounted || escolhido == null) return;
+    // Reutiliza a confirmação e a validação já existentes.
+    await _alterarStatus(usuario, escolhido);
   }
 
   // ==========================================================
@@ -568,177 +682,17 @@ class _PaginaUsuariosAdmState
   }
 
   // ==========================================================
-  // MENU COMPACTO DE AÇÕES
+  // BOTÃO DIRETO DE DETALHES
   // ==========================================================
 
-  Widget _menuAcoes(
-    Map<String, dynamic> usuario,
-  ) {
-    final status =
-        (usuario['status_usuario'] ?? '')
-            .toString();
-
-    final podeAlterar =
-        _podeAlterarUsuario(usuario);
-
-    return PopupMenuButton<String>(
-      tooltip: 'Opções do usuário',
-
-      enabled: !_ocupado && !state.carregando,
-
-      icon: const Icon(
-        Icons.more_vert,
-
-        size: 20,
-
-        color: AppColors.primary,
-      ),
-
-      onSelected: (opcao) {
-        switch (opcao) {
-          case 'detalhes':
-            _verDetalhes(usuario);
-            break;
-
-          case 'aprovar':
-            _alterarStatus(usuario, 'ativo');
-            break;
-
-          case 'bloquear':
-            _alterarStatus(usuario, 'bloqueado');
-            break;
-
-          case 'desbloquear':
-            _alterarStatus(usuario, 'ativo');
-            break;
-        }
-      },
-
-      itemBuilder: (_) => [
-        // Todos os usuários da lista
-        // podem ter seus detalhes visualizados.
-
-        const PopupMenuItem<String>(
-          value: 'detalhes',
-
-          child: Row(
-            children: [
-              Icon(
-                Icons.info_outline,
-
-                size: 18,
-
-                color: AppColors.primary,
-              ),
-
-              SizedBox(width: 10),
-
-              Text(
-                'Ver detalhes',
-
-                style: TextStyle(
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Aprovar usuários pendentes ou inativos.
-
-        if (podeAlterar &&
-            (status == 'pendente' ||
-                status == 'inativo'))
-          const PopupMenuItem<String>(
-            value: 'aprovar',
-
-            child: Row(
-              children: [
-                Icon(
-                  Icons.check_circle_outline,
-
-                  size: 18,
-
-                  color: AppColors.success,
-                ),
-
-                SizedBox(width: 10),
-
-                Text(
-                  'Aprovar',
-
-                  style: TextStyle(
-                    fontSize: 13,
-
-                    color: AppColors.success,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        // Bloquear usuários ativos.
-
-        if (podeAlterar && status == 'ativo')
-          const PopupMenuItem<String>(
-            value: 'bloquear',
-
-            child: Row(
-              children: [
-                Icon(
-                  Icons.block,
-
-                  size: 18,
-
-                  color: AppColors.danger,
-                ),
-
-                SizedBox(width: 10),
-
-                Text(
-                  'Bloquear',
-
-                  style: TextStyle(
-                    fontSize: 13,
-
-                    color: AppColors.danger,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        // Desbloquear usuários bloqueados.
-
-        if (podeAlterar && status == 'bloqueado')
-          const PopupMenuItem<String>(
-            value: 'desbloquear',
-
-            child: Row(
-              children: [
-                Icon(
-                  Icons.lock_open_outlined,
-
-                  size: 18,
-
-                  color: AppColors.primary,
-                ),
-
-                SizedBox(width: 10),
-
-                Text(
-                  'Desbloquear',
-
-                  style: TextStyle(
-                    fontSize: 13,
-
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+  Widget _botaoDetalhes(Map<String, dynamic> usuario) {
+    return IconButton(
+      tooltip: 'Ver detalhes do usuário',
+      onPressed: _ocupado || state.carregando ? null : () => _verDetalhes(usuario),
+      icon: const Icon(Icons.visibility_outlined, size: 21),
+      color: AppColors.primary,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      padding: EdgeInsets.zero,
     );
   }
 
@@ -1523,7 +1477,7 @@ class _PaginaUsuariosAdmState
                   ),
 
                   child: Icon(
-                    Icons.more_horiz,
+                    Icons.visibility_outlined,
 
                     size: 18,
 
@@ -1583,7 +1537,7 @@ class _PaginaUsuariosAdmState
                 ),
 
                 Center(
-                  child: _menuAcoes(usuario),
+                  child: _botaoDetalhes(usuario),
                 ),
               ],
             );
@@ -1610,7 +1564,7 @@ class _PaginaUsuariosAdmState
           1: FlexColumnWidth(1.9),
           2: FlexColumnWidth(1.1),
           3: FlexColumnWidth(1.0),
-          4: FixedColumnWidth(60),
+          4: FixedColumnWidth(76),
         },
 
         border: const TableBorder(
@@ -1659,7 +1613,7 @@ class _PaginaUsuariosAdmState
               ),
 
               _celulaTabela(
-                'Ações',
+                'Detalhes',
 
                 cabecalho: true,
 
@@ -1709,7 +1663,7 @@ class _PaginaUsuariosAdmState
                 ),
 
                 Center(
-                  child: _menuAcoes(usuario),
+                  child: _botaoDetalhes(usuario),
                 ),
               ],
             );
