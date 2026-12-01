@@ -14,7 +14,8 @@ class PaginaUnidades extends StatefulWidget {
   });
 
   @override
-  State<PaginaUnidades> createState() => _PaginaUnidadesState();
+  State<PaginaUnidades> createState() =>
+      _PaginaUnidadesState();
 }
 
 class _PaginaUnidadesState extends State<PaginaUnidades> {
@@ -34,26 +35,43 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       state.logado &&
       state.tipoUsuario == 'admin_cliente';
 
+  bool get _carregando =>
+      state.carregando || state.carregandoUnidades;
+
+  // ==========================================================
+  // INICIALIZAÇÃO
+  // ==========================================================
+
   @override
   void initState() {
     super.initState();
+
     state.addListener(_estadoAlterado);
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !state.carregando) _carregarUnidades();
+      if (mounted && !state.carregando) {
+        _carregarUnidades();
+      }
     });
   }
 
   void _estadoAlterado() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _carregarUnidades() async {
-    if (_ocupado || state.carregando || state.carregandoUnidades) return;
+    if (_ocupado || _carregando) return;
+
     setState(() => _ocupado = true);
+
     try {
       await state.carregarUnidades();
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() => _ocupado = false);
+      }
     }
   }
 
@@ -130,20 +148,34 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
         builder: (ctx) => AlertDialog(
           backgroundColor: Colors.white,
 
+          insetPadding: const EdgeInsets.all(16),
+
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
           ),
 
           title: Text(
             ativo
                 ? 'Inativar Unidade'
                 : 'Ativar Unidade',
+
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textDark,
+            ),
           ),
 
           content: Text(
             'Tem certeza que deseja '
             '${ativo ? 'inativar' : 'ativar'} '
             'a unidade "${unidade['nome_unidade']}"?',
+
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: AppColors.textBody,
+            ),
           ),
 
           actions: [
@@ -151,7 +183,10 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
               onPressed: () =>
                   Navigator.pop(ctx, false),
 
-              child: const Text('Cancelar'),
+              child: const Text(
+                'Cancelar',
+                style: TextStyle(fontSize: 13),
+              ),
             ),
 
             ElevatedButton(
@@ -164,10 +199,16 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                     : AppColors.success,
 
                 foregroundColor: Colors.white,
+
+                minimumSize: const Size(0, 48),
               ),
 
               child: Text(
                 ativo ? 'Inativar' : 'Ativar',
+
+                style: const TextStyle(
+                  fontSize: 13,
+                ),
               ),
             ),
           ],
@@ -177,7 +218,6 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       if (confirmar == true && mounted) {
         await state.toggleUnidade(unidade);
       }
-
     } catch (_) {
       if (mounted) {
         state.setFlash(
@@ -185,7 +225,6 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           ok: false,
         );
       }
-
     } finally {
       if (mounted) {
         setState(() => _ocupado = false);
@@ -194,14 +233,17 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   }
 
   // ==========================================================
-  // INDICADOR DE STATUS
+  // INDICADOR DE STATUS COMPACTO
   // ==========================================================
 
-  Widget _status(bool ativo) {
+  Widget _status(
+    bool ativo, {
+    bool compacto = false,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 6,
+      padding: EdgeInsets.symmetric(
+        horizontal: compacto ? 6 : 10,
+        vertical: compacto ? 5 : 6,
       ),
 
       decoration: BoxDecoration(
@@ -209,81 +251,266 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
             ? AppColors.successBg
             : AppColors.dangerBg,
 
-        borderRadius: BorderRadius.circular(30),
+        borderRadius: BorderRadius.circular(20),
       ),
 
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Text(
+        ativo ? 'Ativo' : 'Inativo',
 
-        children: [
-          Icon(
-            Icons.circle,
-            size: 8,
+        textAlign: TextAlign.center,
 
-            color: ativo
-                ? AppColors.success
-                : AppColors.danger,
-          ),
+        style: TextStyle(
+          fontSize: compacto ? 11 : 12,
 
-          const SizedBox(width: 6),
+          fontWeight: FontWeight.w600,
 
-          Text(
-            ativo ? 'Ativo' : 'Inativo',
-
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-
-              color: ativo
-                  ? AppColors.successText
-                  : AppColors.dangerText,
-            ),
-          ),
-        ],
+          color: ativo
+              ? AppColors.successText
+              : AppColors.dangerText,
+        ),
       ),
     );
   }
 
   // ==========================================================
-  // BOTÕES DE AÇÃO
+  // MENU DE AÇÕES
   // ==========================================================
 
-  Widget _acao({
-    required String texto,
-    required IconData icone,
-    required Color fundo,
-    required Color cor,
-    required VoidCallback onPressed,
-  }) {
-    return TextButton.icon(
-      onPressed: _ocupado ? null : onPressed,
+  Widget _menuAcoes(
+    Map<String, dynamic> unidade,
+  ) {
+    final ativo =
+        unidade['status_unidade'] == 'ativo';
 
-      icon: Icon(
-        icone,
-        size: 15,
+    return PopupMenuButton<String>(
+      tooltip: 'Opções da unidade',
+
+      enabled: !_ocupado,
+
+      icon: const Icon(
+        Icons.more_vert,
+        size: 20,
+        color: AppColors.primary,
       ),
 
-      label: Text(
-        texto,
+      onSelected: (opcao) {
+        switch (opcao) {
+          case 'detalhes':
+            _verDetalhes(unidade);
+            break;
 
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+          case 'editar':
+            _editar(unidade);
+            break;
+
+          case 'status':
+            _alternar(unidade);
+            break;
+        }
+      },
+
+      itemBuilder: (_) => [
+        const PopupMenuItem<String>(
+          value: 'detalhes',
+
+          child: Row(
+            children: [
+              Icon(
+                Icons.info_outline,
+                size: 18,
+                color: AppColors.primary,
+              ),
+
+              SizedBox(width: 10),
+
+              Text(
+                'Ver detalhes',
+                style: TextStyle(fontSize: 13),
+              ),
+            ],
+          ),
         ),
-      ),
 
-      style: TextButton.styleFrom(
-        backgroundColor: fundo,
-        foregroundColor: cor,
+        if (_admin)
+          const PopupMenuItem<String>(
+            value: 'editar',
 
-        padding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
-        ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.edit_outlined,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+
+                SizedBox(width: 10),
+
+                Text(
+                  'Editar',
+                  style: TextStyle(fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+
+        if (_admin)
+          PopupMenuItem<String>(
+            value: 'status',
+
+            child: Row(
+              children: [
+                Icon(
+                  ativo
+                      ? Icons.block
+                      : Icons.check_circle_outline,
+
+                  size: 18,
+
+                  color: ativo
+                      ? AppColors.danger
+                      : AppColors.success,
+                ),
+
+                const SizedBox(width: 10),
+
+                Text(
+                  ativo ? 'Inativar' : 'Ativar',
+
+                  style: const TextStyle(
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ==========================================================
+  // VISUALIZAR DETALHES DA UNIDADE
+  // ==========================================================
+
+  void _verDetalhes(
+    Map<String, dynamic> unidade,
+  ) {
+    final campos = <String, dynamic>{
+      'Nome': unidade['nome_unidade'],
+      'Cidade': unidade['cidade_unidade'],
+      'UF': unidade['estado_unidade'],
+      'Endereço': unidade['endereco_unidade'],
+      'Telefone': unidade['telefone_unidade'],
+      'E-mail': unidade['email_unidade'],
+      'Fuso horário': unidade['fuso'],
+
+      'Status':
+          unidade['status_unidade'] == 'ativo'
+              ? 'Ativo'
+              : 'Inativo',
+    };
+
+    showDialog<void>(
+      context: context,
+
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+
+        insetPadding: const EdgeInsets.all(16),
 
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
         ),
+
+        title: const Row(
+          children: [
+            Icon(
+              Icons.business_outlined,
+              size: 22,
+              color: AppColors.primary,
+            ),
+
+            SizedBox(width: 8),
+
+            Expanded(
+              child: Text(
+                'Detalhes da Unidade',
+
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        content: SizedBox(
+          width: 400,
+
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+
+              crossAxisAlignment:
+                  CrossAxisAlignment.stretch,
+
+              children: campos.entries.map((campo) {
+                final valor =
+                    (campo.value ?? '').toString();
+
+                return Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: 12,
+                  ),
+
+                  child: Column(
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
+
+                    children: [
+                      Text(
+                        campo.key,
+
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+
+                      const SizedBox(height: 4),
+
+                      SelectableText(
+                        valor.isEmpty ? '—' : valor,
+
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+
+            child: const Text(
+              'Fechar',
+
+              style: TextStyle(
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -297,19 +524,19 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       alignment: Alignment.centerRight,
 
       child: ElevatedButton.icon(
-        onPressed: _ocupado
-            ? null
-            : () => _editar(),
+        onPressed:
+            _ocupado ? null : () => _editar(),
 
         icon: const Icon(
           Icons.add_circle_outline,
-          size: 19,
+          size: 18,
         ),
 
         label: const Text(
           'Nova Unidade',
 
           style: TextStyle(
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -318,16 +545,18 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
 
+          minimumSize: const Size(0, 48),
+
           padding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 15,
+            horizontal: 15,
+            vertical: 10,
           ),
 
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(20),
           ),
 
-          elevation: 2,
+          elevation: 1,
         ),
       ),
     );
@@ -341,20 +570,25 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     final sucesso = state.flashOk;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 10),
+
+      padding: const EdgeInsets.all(10),
 
       decoration: BoxDecoration(
         color: sucesso
             ? AppColors.successBg
             : AppColors.dangerBg,
 
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
 
         border: Border.all(
           color: sucesso
-              ? AppColors.success.withOpacity(0.3)
-              : AppColors.danger.withOpacity(0.3),
+              ? AppColors.success.withValues(
+                  alpha: 0.3,
+                )
+              : AppColors.danger.withValues(
+                  alpha: 0.3,
+                ),
         ),
       ),
 
@@ -365,18 +599,22 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                 ? Icons.check_circle_outline
                 : Icons.error_outline,
 
+            size: 20,
+
             color: sucesso
                 ? AppColors.successText
                 : AppColors.dangerText,
           ),
 
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
 
           Expanded(
             child: Text(
               state.flashMsg ?? '',
 
               style: TextStyle(
+                fontSize: 12,
+
                 color: sucesso
                     ? AppColors.successText
                     : AppColors.dangerText,
@@ -395,7 +633,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
             icon: const Icon(
               Icons.close,
-              size: 18,
+              size: 17,
             ),
           ),
         ],
@@ -404,149 +642,336 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   }
 
   // ==========================================================
-  // CAMPO DE BUSCA
+  // CAMPO DE BUSCA RESPONSIVO
   // ==========================================================
 
   Widget _buildBusca(int total) {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final mobile = constraints.maxWidth < 600;
 
-      crossAxisAlignment:
-          WrapCrossAlignment.center,
+        final muitoEstreito =
+            constraints.maxWidth < 280;
 
-      children: [
-        SizedBox(
-          width: 250,
+        final campoBusca = TextField(
+          controller: _busca,
 
-          child: TextField(
-            controller: _busca,
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppColors.textDark,
+          ),
 
-            textInputAction: TextInputAction.search,
+          textInputAction: TextInputAction.search,
 
-            onSubmitted: (_) => _buscar(),
+          onSubmitted: (_) => _buscar(),
 
-            decoration: InputDecoration(
-              hintText: 'Buscar unidade...',
+          onChanged: (_) => setState(() {}),
 
-              prefixIcon: const Icon(
-                Icons.search,
-                color: AppColors.textMuted,
-                size: 20,
+          decoration: InputDecoration(
+            hintText: 'Buscar unidade...',
+
+            hintStyle: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textMuted,
+            ),
+
+            prefixIcon: muitoEstreito
+                ? null
+                : const Icon(
+                    Icons.search,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+
+            suffixIcon: _busca.text.isNotEmpty ||
+                    _filtro.isNotEmpty
+                ? IconButton(
+                    tooltip: 'Limpar busca',
+
+                    onPressed: _limparBusca,
+
+                    icon: const Icon(
+                      Icons.close,
+                      size: 17,
+                    ),
+                  )
+                : null,
+
+            filled: true,
+            fillColor: AppColors.inputBg,
+
+            contentPadding:
+                const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 10,
+            ),
+
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+
+              borderSide: const BorderSide(
+                color: AppColors.border,
               ),
+            ),
 
-              filled: true,
-              fillColor: AppColors.inputBg,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
 
-              contentPadding:
-                  const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 13,
-              ),
-
-              enabledBorder: OutlineInputBorder(
-                borderRadius:
-                    BorderRadius.circular(10),
-
-                borderSide: const BorderSide(
-                  color: AppColors.border,
-                ),
-              ),
-
-              focusedBorder: OutlineInputBorder(
-                borderRadius:
-                    BorderRadius.circular(10),
-
-                borderSide: const BorderSide(
-                  color: AppColors.primary,
-                  width: 2,
-                ),
+              borderSide: const BorderSide(
+                color: AppColors.primary,
+                width: 1.5,
               ),
             ),
           ),
-        ),
+        );
 
-        ElevatedButton.icon(
-          onPressed: _buscar,
+        final podeAtualizar =
+            !_ocupado && !_carregando;
 
-          icon: const Icon(
-            Icons.search,
-            size: 18,
-          ),
-
-          label: const Text('Buscar'),
-
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-
-            padding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 15,
-            ),
-
-            shape: RoundedRectangleBorder(
-              borderRadius:
-                  BorderRadius.circular(10),
-            ),
-          ),
-        ),
-
-        OutlinedButton.icon(
-          onPressed: _ocupado || state.carregando || state.carregandoUnidades
-              ? null : _carregarUnidades,
-          icon: const Icon(Icons.refresh, size: 18),
-          label: const Text('Atualizar'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.primary,
-            side: const BorderSide(color: AppColors.border),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        ),
-
-        if (_filtro.isNotEmpty)
-          TextButton(
-            onPressed: _limparBusca,
-
-            child: const Text('Limpar'),
-          ),
-
-        Container(
+        final contador = Container(
           padding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
+            horizontal: 10,
+            vertical: 6,
           ),
 
           decoration: BoxDecoration(
             color: AppColors.bgMain,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(6),
           ),
 
           child: Text(
             'Total: $total',
 
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: AppColors.textDark,
             ),
           ),
-        ),
-      ],
+        );
+
+        final botaoBuscar = SizedBox(
+          width: 48,
+          height: 48,
+
+          child: ElevatedButton(
+            onPressed: _buscar,
+
+            style: ElevatedButton.styleFrom(
+              padding: EdgeInsets.zero,
+
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+
+              elevation: 0,
+            ),
+
+            child: const Tooltip(
+              message: 'Buscar',
+
+              child: Icon(
+                Icons.search,
+                size: 20,
+              ),
+            ),
+          ),
+        );
+
+        final botaoAtualizar = SizedBox(
+          width: 48,
+          height: 48,
+
+          child: OutlinedButton(
+            onPressed:
+                podeAtualizar ? _carregarUnidades : null,
+
+            style: OutlinedButton.styleFrom(
+              padding: EdgeInsets.zero,
+
+              foregroundColor: AppColors.primary,
+
+              side: const BorderSide(
+                color: AppColors.border,
+              ),
+
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+
+            child: const Tooltip(
+              message: 'Atualizar',
+
+              child: Icon(
+                Icons.refresh,
+                size: 20,
+              ),
+            ),
+          ),
+        );
+
+        // Telas muito estreitas.
+
+        if (muitoEstreito) {
+          return Column(
+            crossAxisAlignment:
+                CrossAxisAlignment.stretch,
+
+            children: [
+              campoBusca,
+
+              const SizedBox(height: 8),
+
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+
+                crossAxisAlignment:
+                    WrapCrossAlignment.center,
+
+                children: [
+                  botaoBuscar,
+                  botaoAtualizar,
+                  contador,
+                ],
+              ),
+            ],
+          );
+        }
+
+        // Celulares.
+
+        if (mobile) {
+          return Column(
+            crossAxisAlignment:
+                CrossAxisAlignment.stretch,
+
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: campoBusca,
+                  ),
+
+                  const SizedBox(width: 6),
+
+                  botaoBuscar,
+
+                  const SizedBox(width: 6),
+
+                  botaoAtualizar,
+                ],
+              ),
+
+              const SizedBox(height: 8),
+
+              Align(
+                alignment: Alignment.centerRight,
+                child: contador,
+              ),
+            ],
+          );
+        }
+
+        // Computadores e tablets maiores.
+
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+
+          crossAxisAlignment:
+              WrapCrossAlignment.center,
+
+          children: [
+            SizedBox(
+              width: 250,
+              child: campoBusca,
+            ),
+
+            ElevatedButton.icon(
+              onPressed: _buscar,
+
+              icon: const Icon(
+                Icons.search,
+                size: 17,
+              ),
+
+              label: const Text(
+                'Buscar',
+
+                style: TextStyle(
+                  fontSize: 12,
+                ),
+              ),
+
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+
+                minimumSize: const Size(0, 48),
+
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+              ),
+            ),
+
+            OutlinedButton.icon(
+              onPressed: podeAtualizar
+                  ? _carregarUnidades
+                  : null,
+
+              icon: const Icon(
+                Icons.refresh,
+                size: 17,
+              ),
+
+              label: const Text(
+                'Atualizar',
+
+                style: TextStyle(
+                  fontSize: 12,
+                ),
+              ),
+
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+
+                minimumSize: const Size(0, 48),
+
+                side: const BorderSide(
+                  color: AppColors.border,
+                ),
+
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+              ),
+            ),
+
+            contador,
+          ],
+        );
+      },
     );
   }
 
   // ==========================================================
-  // TABELA DE UNIDADES
+  // CONSTRUÇÃO DA TABELA
   // ==========================================================
 
   Widget _buildTabela(
     List<Map<String, dynamic>> registros,
   ) {
-    if (state.carregando || state.carregandoUnidades) {
+    if (_carregando) {
       return const Padding(
-        padding: EdgeInsets.all(32),
+        padding: EdgeInsets.all(24),
 
         child: Center(
           child: CircularProgressIndicator(
@@ -556,34 +981,50 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       );
     }
 
-    if (state.erroUnidades != null && state.unidades.isEmpty) {
+    if (state.erroUnidades != null &&
+        state.unidades.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Center(child: Text(state.erroUnidades!,
-          style: const TextStyle(color: AppColors.dangerText))),
+        padding: const EdgeInsets.all(16),
+
+        child: Center(
+          child: Text(
+            state.erroUnidades!,
+
+            textAlign: TextAlign.center,
+
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.dangerText,
+            ),
+          ),
+        ),
       );
     }
 
     if (registros.isEmpty) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 40),
+        padding: EdgeInsets.symmetric(
+          vertical: 30,
+        ),
 
         child: Column(
           children: [
             Icon(
               Icons.business_outlined,
-              size: 48,
+              size: 38,
               color: AppColors.textMuted,
             ),
 
-            SizedBox(height: 12),
+            SizedBox(height: 10),
 
             Text(
               'Nenhuma unidade encontrada.',
 
+              textAlign: TextAlign.center,
+
               style: TextStyle(
                 color: AppColors.textMuted,
-                fontSize: 14,
+                fontSize: 13,
               ),
             ),
           ],
@@ -593,166 +1034,405 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        if (constraints.maxWidth < 850) {
+          return _buildTabelaMobile(
+            registros,
+            constraints.maxWidth,
+          );
+        }
 
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: constraints.maxWidth,
-            ),
-
-            child: DataTable(
-              headingRowHeight: 48,
-
-              headingRowColor:
-                  MaterialStateProperty.all(
-                AppColors.bgMain,
-              ),
-
-              headingTextStyle: const TextStyle(
-                color: AppColors.textDark,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-
-              dataTextStyle: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textBody,
-              ),
-
-              dataRowMinHeight: 56,
-              dataRowMaxHeight: 76,
-
-              horizontalMargin: 16,
-              columnSpacing: 24,
-
-              dividerThickness: 0.8,
-
-              columns: [
-                const DataColumn(
-                  label: Text('Nome'),
-                ),
-
-                const DataColumn(
-                  label: Text('Cidade'),
-                ),
-
-                const DataColumn(
-                  label: Text('UF'),
-                ),
-
-                const DataColumn(
-                  label: Text('Telefone'),
-                ),
-
-                const DataColumn(
-                  label: Text('Status'),
-                ),
-
-                if (_admin)
-                  const DataColumn(
-                    label: Text('Ações'),
-                  ),
-              ],
-
-              rows: registros.map((unidade) {
-                final ativo =
-                    unidade['status_unidade'] ==
-                        'ativo';
-
-                final telefone =
-                    (unidade['telefone_unidade'] ?? '')
-                        .toString();
-
-                return DataRow(
-                  cells: [
-                    DataCell(
-                      Text(
-                        '${unidade['nome_unidade'] ?? ''}',
-
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-
-                    DataCell(
-                      Text(
-                        '${unidade['cidade_unidade'] ?? ''}',
-                      ),
-                    ),
-
-                    DataCell(
-                      Text(
-                        '${unidade['estado_unidade'] ?? ''}',
-                      ),
-                    ),
-
-                    DataCell(
-                      Text(
-                        telefone.isEmpty ? '—' : telefone,
-                      ),
-                    ),
-
-                    DataCell(
-                      _status(ativo),
-                    ),
-
-                    if (_admin)
-                      DataCell(
-                        Row(
-                          children: [
-                            _acao(
-                              texto: 'Editar',
-                              icone: Icons.edit_outlined,
-
-                              fundo: const Color(
-                                0xFFE8F0FE,
-                              ),
-
-                              cor: AppColors.primary,
-
-                              onPressed: () =>
-                                  _editar(unidade),
-                            ),
-
-                            const SizedBox(width: 6),
-
-                            _acao(
-                              texto: ativo
-                                  ? 'Inativar'
-                                  : 'Ativar',
-
-                              icone: ativo
-                                  ? Icons.block
-                                  : Icons.check_circle_outline,
-
-                              fundo: ativo
-                                  ? const Color(0xFFFFF3CD)
-                                  : AppColors.successBg,
-
-                              cor: ativo
-                                  ? const Color(0xFF856404)
-                                  : AppColors.successText,
-
-                              onPressed: () =>
-                                  _alternar(unidade),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              }).toList(),
-            ),
-          ),
-        );
+        return _buildTabelaDesktop(registros);
       },
     );
   }
 
   // ==========================================================
-  // PAGINAÇÃO
+  // CÉLULA PADRÃO DA TABELA
+  // ==========================================================
+
+  Widget _celulaTabela(
+    String texto, {
+    bool destaque = false,
+    bool cabecalho = false,
+    bool compacto = false,
+    Color? cor,
+    TextAlign alinhamento = TextAlign.start,
+  }) {
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: compacto ? 5 : 8,
+        vertical: cabecalho ? 11 : 12,
+      ),
+
+      child: Text(
+        texto.isEmpty ? '—' : texto,
+
+        softWrap: true,
+
+        textAlign: alinhamento,
+
+        style: TextStyle(
+          fontSize: 12,
+
+          height: 1.35,
+
+          color: cor ??
+              (cabecalho
+                  ? AppColors.textDark
+                  : AppColors.textBody),
+
+          fontWeight: cabecalho || destaque
+              ? FontWeight.w600
+              : FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  // ==========================================================
+  // CONTAINER DA TABELA
+  // ==========================================================
+
+  Widget _containerTabela(Widget tabela) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: AppColors.border,
+          width: 0.8,
+        ),
+
+        borderRadius: BorderRadius.circular(8),
+      ),
+
+      child: tabela,
+    );
+  }
+
+  // ==========================================================
+  // TABELA TRADICIONAL RESPONSIVA PARA CELULARES
+  // ==========================================================
+
+  Widget _buildTabelaMobile(
+    List<Map<String, dynamic>> registros,
+    double largura,
+  ) {
+    final estreito = largura < 340;
+
+    return _containerTabela(
+      Table(
+        defaultVerticalAlignment:
+            TableCellVerticalAlignment.middle,
+
+        columnWidths: estreito
+            ? const {
+                0: FlexColumnWidth(1.8),
+                1: FlexColumnWidth(1),
+                2: FixedColumnWidth(48),
+              }
+            : const {
+                0: FlexColumnWidth(1.5),
+                1: FlexColumnWidth(1.25),
+                2: FlexColumnWidth(0.85),
+                3: FixedColumnWidth(48),
+              },
+
+        border: const TableBorder(
+          horizontalInside: BorderSide(
+            color: AppColors.border,
+            width: 0.7,
+          ),
+        ),
+
+        children: [
+          // Cabeçalho.
+
+          TableRow(
+            decoration: const BoxDecoration(
+              color: AppColors.bgMain,
+            ),
+
+            children: [
+              _celulaTabela(
+                'Unidade',
+
+                cabecalho: true,
+                compacto: estreito,
+              ),
+
+              if (!estreito)
+                _celulaTabela(
+                  'Cidade/UF',
+                  cabecalho: true,
+                ),
+
+              _celulaTabela(
+                'Status',
+
+                cabecalho: true,
+                compacto: estreito,
+
+                alinhamento: TextAlign.center,
+              ),
+
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    vertical: 11,
+                  ),
+
+                  child: Icon(
+                    Icons.more_horiz,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Registros da tabela.
+
+          ...registros.asMap().entries.map((item) {
+            final unidade = item.value;
+
+            final ativo =
+                unidade['status_unidade'] == 'ativo';
+
+            final nome =
+                (unidade['nome_unidade'] ?? '—')
+                    .toString();
+
+            final cidade =
+                (unidade['cidade_unidade'] ?? '')
+                    .toString();
+
+            final uf =
+                (unidade['estado_unidade'] ?? '')
+                    .toString();
+
+            final localizacao = [
+              cidade,
+              uf,
+            ].where((valor) {
+              return valor.isNotEmpty;
+            }).join(' / ');
+
+            return TableRow(
+              decoration: BoxDecoration(
+                color: item.key.isEven
+                    ? Colors.white
+                    : AppColors.bgMain,
+              ),
+
+              children: [
+                if (estreito)
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 12,
+                    ),
+
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+
+                      mainAxisSize: MainAxisSize.min,
+
+                      children: [
+                        Text(
+                          nome,
+
+                          softWrap: true,
+
+                          style: const TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+
+                            fontWeight:
+                                FontWeight.w600,
+
+                            color: AppColors.textDark,
+                          ),
+                        ),
+
+                        const SizedBox(height: 4),
+
+                        Text(
+                          localizacao.isEmpty
+                              ? '—'
+                              : localizacao,
+
+                          softWrap: true,
+
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.3,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  _celulaTabela(
+                    nome,
+                    destaque: true,
+                  ),
+
+                if (!estreito)
+                  _celulaTabela(localizacao),
+
+                Padding(
+                  padding: const EdgeInsets.all(3),
+
+                  child: Center(
+                    child: _status(
+                      ativo,
+                      compacto: true,
+                    ),
+                  ),
+                ),
+
+                Center(
+                  child: _menuAcoes(unidade),
+                ),
+              ],
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================================
+  // TABELA TRADICIONAL PARA COMPUTADORES
+  // ==========================================================
+
+  Widget _buildTabelaDesktop(
+    List<Map<String, dynamic>> registros,
+  ) {
+    return _containerTabela(
+      Table(
+        defaultVerticalAlignment:
+            TableCellVerticalAlignment.middle,
+
+        columnWidths: const {
+          0: FlexColumnWidth(1.6),
+          1: FlexColumnWidth(1.4),
+          2: FixedColumnWidth(50),
+          3: FlexColumnWidth(1.3),
+          4: FlexColumnWidth(0.8),
+          5: FixedColumnWidth(60),
+        },
+
+        border: const TableBorder(
+          horizontalInside: BorderSide(
+            color: AppColors.border,
+            width: 0.7,
+          ),
+        ),
+
+        children: [
+          TableRow(
+            decoration: const BoxDecoration(
+              color: AppColors.bgMain,
+            ),
+
+            children: [
+              _celulaTabela(
+                'Nome',
+                cabecalho: true,
+              ),
+
+              _celulaTabela(
+                'Cidade',
+                cabecalho: true,
+              ),
+
+              _celulaTabela(
+                'UF',
+                cabecalho: true,
+              ),
+
+              _celulaTabela(
+                'Telefone',
+                cabecalho: true,
+              ),
+
+              _celulaTabela(
+                'Status',
+                cabecalho: true,
+                alinhamento: TextAlign.center,
+              ),
+
+              _celulaTabela(
+                'Ações',
+                cabecalho: true,
+                alinhamento: TextAlign.center,
+              ),
+            ],
+          ),
+
+          ...registros.asMap().entries.map((item) {
+            final unidade = item.value;
+
+            final ativo =
+                unidade['status_unidade'] == 'ativo';
+
+            return TableRow(
+              decoration: BoxDecoration(
+                color: item.key.isEven
+                    ? Colors.white
+                    : AppColors.bgMain,
+              ),
+
+              children: [
+                _celulaTabela(
+                  (unidade['nome_unidade'] ?? '')
+                      .toString(),
+
+                  destaque: true,
+                ),
+
+                _celulaTabela(
+                  (unidade['cidade_unidade'] ?? '')
+                      .toString(),
+                ),
+
+                _celulaTabela(
+                  (unidade['estado_unidade'] ?? '')
+                      .toString(),
+                ),
+
+                _celulaTabela(
+                  (unidade['telefone_unidade'] ?? '')
+                      .toString(),
+                ),
+
+                Padding(
+                  padding: const EdgeInsets.all(4),
+
+                  child: Center(
+                    child: _status(ativo),
+                  ),
+                ),
+
+                Center(
+                  child: _menuAcoes(unidade),
+                ),
+              ],
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================================
+  // PAGINAÇÃO COMPACTA
   // ==========================================================
 
   Widget _buildPaginacao(
@@ -764,15 +1444,16 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 20),
+      padding: const EdgeInsets.only(top: 12),
 
       child: Wrap(
         alignment: WrapAlignment.center,
+
         crossAxisAlignment:
             WrapCrossAlignment.center,
 
-        spacing: 6,
-        runSpacing: 6,
+        spacing: 4,
+        runSpacing: 4,
 
         children: [
           IconButton(
@@ -786,26 +1467,30 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                   }
                 : null,
 
-            icon: const Icon(Icons.chevron_left),
+            icon: const Icon(
+              Icons.chevron_left,
+              size: 20,
+            ),
           ),
 
           Container(
             padding: const EdgeInsets.symmetric(
-              horizontal: 15,
-              vertical: 10,
+              horizontal: 12,
+              vertical: 8,
             ),
 
             decoration: BoxDecoration(
               color: AppColors.primary,
 
               borderRadius:
-                  BorderRadius.circular(8),
+                  BorderRadius.circular(6),
             ),
 
             child: Text(
               '${paginaAtual + 1} de $totalPaginas',
 
               style: const TextStyle(
+                fontSize: 12,
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
               ),
@@ -824,7 +1509,10 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                       }
                     : null,
 
-            icon: const Icon(Icons.chevron_right),
+            icon: const Icon(
+              Icons.chevron_right,
+              size: 20,
+            ),
           ),
         ],
       ),
@@ -837,7 +1525,8 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
   @override
   Widget build(BuildContext context) {
-    // Filtra os registros.
+    // Filtrar os registros.
+
     final unidades = state.unidades.where((unidade) {
       return [
         'nome_unidade',
@@ -852,6 +1541,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     }).toList();
 
     // Ordenação alfabética.
+
     unidades.sort(
       (a, b) => (a['nome_unidade'] ?? '')
           .toString()
@@ -863,7 +1553,8 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           ),
     );
 
-    // Calcula a quantidade de páginas.
+    // Calcular a quantidade de páginas.
+
     final totalPaginas =
         (unidades.length / _registrosPorPagina)
             .ceil();
@@ -874,19 +1565,19 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
             .clamp(0, totalPaginas - 1)
             .toInt();
 
-    // Seleciona os registros da página atual.
     final registros = unidades
         .skip(paginaAtual * _registrosPorPagina)
         .take(_registrosPorPagina)
         .toList();
+
+    // Layout principal.
 
     return ShellLayout(
       rotaAtiva: '/unidades',
 
       titulo: 'Unidades',
 
-      subtitulo:
-          'Gerencie as unidades cadastradas no sistema',
+      subtitulo: 'Gerencie as unidades cadastradas',
 
       icone: Icons.business,
 
@@ -900,7 +1591,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           if (_admin) ...[
             _buildNovaUnidade(),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
           ],
 
           if (state.flashMsg != null)
@@ -917,17 +1608,17 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                     Icon(
                       Icons.list_alt,
                       color: AppColors.primary,
-                      size: 22,
+                      size: 20,
                     ),
 
-                    SizedBox(width: 8),
+                    SizedBox(width: 7),
 
                     Expanded(
                       child: Text(
                         'Lista de Unidades',
 
                         style: TextStyle(
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textDark,
                         ),
@@ -936,17 +1627,18 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                   ],
                 ),
 
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
 
                 const Divider(
                   color: AppColors.border,
+                  height: 1,
                 ),
 
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
                 _buildBusca(unidades.length),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
 
                 _buildTabela(registros),
 
@@ -981,6 +1673,9 @@ class _FormularioUnidade extends StatefulWidget {
 
 class _FormularioUnidadeState
     extends State<_FormularioUnidade> {
+  // ==========================================================
+  // CONTROLADORES
+  // ==========================================================
 
   final _form = GlobalKey<FormState>();
 
@@ -999,13 +1694,33 @@ class _FormularioUnidadeState
   // ==========================================================
 
   static const _ufs = [
-    'AC', 'AL', 'AP', 'AM',
-    'BA', 'CE', 'DF', 'ES',
-    'GO', 'MA', 'MT', 'MS',
-    'MG', 'PA', 'PB', 'PR',
-    'PE', 'PI', 'RJ', 'RN',
-    'RS', 'RO', 'RR', 'SC',
-    'SP', 'SE', 'TO',
+    'AC',
+    'AL',
+    'AP',
+    'AM',
+    'BA',
+    'CE',
+    'DF',
+    'ES',
+    'GO',
+    'MA',
+    'MT',
+    'MS',
+    'MG',
+    'PA',
+    'PB',
+    'PR',
+    'PE',
+    'PI',
+    'RJ',
+    'RN',
+    'RS',
+    'RO',
+    'RR',
+    'SC',
+    'SP',
+    'SE',
+    'TO',
   ];
 
   // ==========================================================
@@ -1080,7 +1795,6 @@ class _FormularioUnidadeState
         'telefone',
         'email',
       ])
-
         campo: TextEditingController(
           text: (
             widget.unidade?['${campo}_unidade'] ??
@@ -1095,7 +1809,9 @@ class _FormularioUnidadeState
             .trim()
             .toUpperCase();
 
-    _uf = _ufs.contains(estado) ? estado : null;
+    _uf = _ufs.contains(estado)
+        ? estado
+        : null;
 
     _status =
         widget.unidade?['status_unidade'] ==
@@ -1131,7 +1847,7 @@ class _FormularioUnidadeState
       hintText: dica,
 
       hintStyle: const TextStyle(
-        fontSize: 13,
+        fontSize: 12,
         color: AppColors.textMuted,
       ),
 
@@ -1139,27 +1855,28 @@ class _FormularioUnidadeState
           ? null
           : Icon(
               icone,
-              size: 19,
+              size: 18,
               color: AppColors.primary,
             ),
 
       filled: true,
+
       fillColor: AppColors.inputBg,
 
       counterText: '',
 
       contentPadding:
           const EdgeInsets.symmetric(
-        horizontal: 14,
-        vertical: 14,
+        horizontal: 12,
+        vertical: 11,
       ),
 
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
 
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
 
         borderSide: const BorderSide(
           color: AppColors.border,
@@ -1167,16 +1884,16 @@ class _FormularioUnidadeState
       ),
 
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
 
         borderSide: const BorderSide(
           color: AppColors.primary,
-          width: 2,
+          width: 1.5,
         ),
       ),
 
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
 
         borderSide: const BorderSide(
           color: AppColors.danger,
@@ -1184,12 +1901,16 @@ class _FormularioUnidadeState
       ),
 
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
 
         borderSide: const BorderSide(
           color: AppColors.danger,
-          width: 2,
+          width: 1.5,
         ),
+      ),
+
+      errorStyle: const TextStyle(
+        fontSize: 11,
       ),
     );
   }
@@ -1203,7 +1924,7 @@ class _FormularioUnidadeState
     bool obrigatorio = false,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 6),
 
       child: Text(
         '$texto${obrigatorio ? ' *' : ''}',
@@ -1211,7 +1932,7 @@ class _FormularioUnidadeState
         style: const TextStyle(
           color: AppColors.textDark,
           fontWeight: FontWeight.w600,
-          fontSize: 14,
+          fontSize: 13,
         ),
       ),
     );
@@ -1226,11 +1947,13 @@ class _FormularioUnidadeState
     required String rotulo,
     required String dica,
     required IconData icone,
+
     bool obrigatorio = true,
+
     TextInputType? teclado,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 12),
 
       child: Column(
         crossAxisAlignment:
@@ -1248,6 +1971,11 @@ class _FormularioUnidadeState
             enabled: !_salvando,
 
             keyboardType: teclado,
+
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textDark,
+            ),
 
             maxLength: const {
               'nome': 100,
@@ -1279,16 +2007,17 @@ class _FormularioUnidadeState
 
               if (chave == 'telefone' &&
                   texto.isNotEmpty) {
-
                 final numeros = texto.replaceAll(
                   RegExp(r'\D'),
                   '',
                 );
 
                 if (!RegExp(
-                  r'^[0-9()+\s-]+$',
-                ).hasMatch(texto) ||
-                    ![10, 11].contains(numeros.length)) {
+                      r'^[0-9()+\s-]+$',
+                    ).hasMatch(texto) ||
+                    ![10, 11].contains(
+                      numeros.length,
+                    )) {
                   return 'Informe um telefone válido com DDD.';
                 }
               }
@@ -1307,7 +2036,7 @@ class _FormularioUnidadeState
 
   Widget _campoUf() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 12),
 
       child: Column(
         crossAxisAlignment:
@@ -1320,8 +2049,14 @@ class _FormularioUnidadeState
           ),
 
           DropdownButtonFormField<String>(
-            value: _uf,
+            initialValue: _uf,
+
             isExpanded: true,
+
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textDark,
+            ),
 
             decoration: _decoracao(
               dica: 'Selecione o estado',
@@ -1354,12 +2089,12 @@ class _FormularioUnidadeState
   }
 
   // ==========================================================
-  // SELEÇÃO DE STATUS
+  // SELEÇÃO DO STATUS
   // ==========================================================
 
   Widget _campoStatus() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 12),
 
       child: Column(
         crossAxisAlignment:
@@ -1372,7 +2107,14 @@ class _FormularioUnidadeState
           ),
 
           DropdownButtonFormField<String>(
-            value: _status,
+            initialValue: _status,
+
+            isExpanded: true,
+
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textDark,
+            ),
 
             decoration: _decoracao(
               dica: 'Selecione o status',
@@ -1422,9 +2164,14 @@ class _FormularioUnidadeState
         ),
 
         DropdownButtonFormField<String>(
-          value: _fuso,
+          initialValue: _fuso,
 
           isExpanded: true,
+
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppColors.textDark,
+          ),
 
           decoration: _decoracao(
             dica: 'Selecione o fuso horário',
@@ -1434,6 +2181,7 @@ class _FormularioUnidadeState
           items: _fusos.entries.map((fuso) {
             return DropdownMenuItem(
               value: fuso.key,
+
               child: Text(
                 fuso.value,
                 overflow: TextOverflow.ellipsis,
@@ -1452,7 +2200,7 @@ class _FormularioUnidadeState
                 },
         ),
 
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
 
         const Text(
           'Selecione o fuso horário correspondente '
@@ -1460,7 +2208,7 @@ class _FormularioUnidadeState
 
           style: TextStyle(
             color: AppColors.textMuted,
-            fontSize: 12,
+            fontSize: 11,
           ),
         ),
       ],
@@ -1494,12 +2242,19 @@ class _FormularioUnidadeState
         id: widget.unidade?['id_unidade'] as int?,
 
         nome: valor('nome'),
+
         cidade: valor('cidade'),
+
         estado: _uf!,
+
         endereco: valor('endereco'),
+
         telefone: valor('telefone'),
+
         email: valor('email'),
+
         status: _status,
+
         fuso: _fuso,
       );
 
@@ -1517,7 +2272,6 @@ class _FormularioUnidadeState
         _erro = state.flashMsg ??
             'Não foi possível salvar a unidade.';
       });
-
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -1525,7 +2279,6 @@ class _FormularioUnidadeState
               'Ocorreu um erro ao salvar a unidade.';
         });
       }
-
     } finally {
       if (mounted && _salvando) {
         setState(() => _salvando = false);
@@ -1546,10 +2299,34 @@ class _FormularioUnidadeState
         backgroundColor: Colors.white,
 
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(14),
         ),
 
-        insetPadding: const EdgeInsets.all(16),
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 16,
+        ),
+
+        titlePadding: const EdgeInsets.fromLTRB(
+          16,
+          18,
+          16,
+          8,
+        ),
+
+        contentPadding: const EdgeInsets.fromLTRB(
+          16,
+          10,
+          16,
+          10,
+        ),
+
+        actionsPadding: const EdgeInsets.fromLTRB(
+          12,
+          4,
+          12,
+          12,
+        ),
 
         title: Row(
           children: [
@@ -1559,10 +2336,11 @@ class _FormularioUnidadeState
                   : Icons.add_circle_outline,
 
               color: AppColors.primary,
-              size: 25,
+
+              size: 22,
             ),
 
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
 
             Expanded(
               child: Text(
@@ -1571,8 +2349,10 @@ class _FormularioUnidadeState
                     : 'Cadastrar Unidade',
 
                 style: const TextStyle(
-                  fontSize: 21,
+                  fontSize: 18,
+
                   fontWeight: FontWeight.w700,
+
                   color: AppColors.textDark,
                 ),
               ),
@@ -1599,25 +2379,29 @@ class _FormularioUnidadeState
 
                     style: TextStyle(
                       color: AppColors.textMuted,
-                      fontSize: 14,
+                      fontSize: 12,
                     ),
                   ),
 
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
 
                   const Divider(
                     color: AppColors.border,
+                    height: 1,
                   ),
 
                   const SizedBox(height: 12),
+
+                  // Mensagem de erro.
 
                   if (_erro != null)
                     Container(
                       margin: const EdgeInsets.only(
-                        bottom: 16,
+                        bottom: 12,
                       ),
 
-                      padding: const EdgeInsets.all(12),
+                      padding:
+                          const EdgeInsets.all(10),
 
                       decoration: BoxDecoration(
                         color: AppColors.dangerBg,
@@ -1630,29 +2414,42 @@ class _FormularioUnidadeState
                         _erro!,
 
                         style: const TextStyle(
-                          color: AppColors.dangerText,
+                          fontSize: 12,
+
+                          color:
+                              AppColors.dangerText,
                         ),
                       ),
                     ),
 
+                  // Nome da unidade.
+
                   _campo(
                     chave: 'nome',
+
                     rotulo: 'Nome da unidade',
+
                     dica: 'Ex: Unidade Centro',
-                    icone: Icons.business_outlined,
+
+                    icone:
+                        Icons.business_outlined,
                   ),
 
-                  // UF e cidade lado a lado em telas maiores.
+                  // UF e cidade responsivas.
+
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final cidade = _campo(
                         chave: 'cidade',
+
                         rotulo: 'Cidade',
+
                         dica: 'Ex: Belo Horizonte',
+
                         icone: Icons.location_city,
                       );
 
-                      if (constraints.maxWidth < 420) {
+                      if (constraints.maxWidth < 380) {
                         return Column(
                           children: [
                             _campoUf(),
@@ -1667,11 +2464,12 @@ class _FormularioUnidadeState
 
                         children: [
                           SizedBox(
-                            width: 150,
+                            width: 130,
+
                             child: _campoUf(),
                           ),
 
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
 
                           Expanded(
                             child: cidade,
@@ -1681,44 +2479,68 @@ class _FormularioUnidadeState
                     },
                   ),
 
+                  // Endereço.
+
                   _campo(
                     chave: 'endereco',
+
                     rotulo: 'Endereço',
+
                     dica: 'Ex: Rua Augusta, 1000',
-                    icone: Icons.location_on_outlined,
+
+                    icone:
+                        Icons.location_on_outlined,
                   ),
+
+                  // Telefone.
 
                   _campo(
                     chave: 'telefone',
+
                     rotulo: 'Telefone',
+
                     dica: '(31) 33333-3333',
+
                     icone: Icons.phone_outlined,
+
                     obrigatorio: false,
+
                     teclado: TextInputType.phone,
                   ),
 
+                  // E-mail.
+
                   _campo(
                     chave: 'email',
+
                     rotulo: 'E-mail',
+
                     dica: 'unidade@exemplo.com',
+
                     icone: Icons.email_outlined,
+
                     obrigatorio: false,
+
                     teclado:
                         TextInputType.emailAddress,
                   ),
 
+                  // Status.
+
                   _campoStatus(),
+
+                  // Fuso horário.
 
                   _campoFuso(),
 
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
                   const Text(
                     '* Campos obrigatórios',
 
                     style: TextStyle(
                       color: AppColors.textMuted,
-                      fontSize: 12,
+                      fontSize: 11,
                     ),
                   ),
                 ],
@@ -1736,43 +2558,60 @@ class _FormularioUnidadeState
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.textBody,
 
+              minimumSize: const Size(0, 48),
+
               side: const BorderSide(
                 color: AppColors.border,
               ),
+
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
             ),
 
-            child: const Text('Cancelar'),
+            child: const Text(
+              'Cancelar',
+
+              style: TextStyle(
+                fontSize: 12,
+              ),
+            ),
           ),
 
           ElevatedButton(
-            onPressed: _salvando
-                ? null
-                : _salvar,
+            onPressed:
+                _salvando ? null : _salvar,
 
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
 
               disabledBackgroundColor:
-                  AppColors.primary.withOpacity(0.65),
+                  AppColors.primary.withValues(
+                    alpha: 0.65,
+                  ),
 
-              disabledForegroundColor: Colors.white,
+              disabledForegroundColor:
+                  Colors.white,
+
+              minimumSize: const Size(0, 48),
 
               padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 14,
+                horizontal: 15,
+                vertical: 10,
               ),
 
               shape: RoundedRectangleBorder(
                 borderRadius:
-                    BorderRadius.circular(30),
+                    BorderRadius.circular(20),
               ),
             ),
 
             child: _salvando
                 ? const SizedBox(
-                    width: 20,
-                    height: 20,
+                    width: 18,
+                    height: 18,
 
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
@@ -1783,6 +2622,11 @@ class _FormularioUnidadeState
                     _editando
                         ? 'Salvar Alterações'
                         : 'Cadastrar Unidade',
+
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
           ),
         ],
