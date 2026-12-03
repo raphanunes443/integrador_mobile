@@ -8,10 +8,12 @@ class ShellLayout extends StatelessWidget {
   final Function(String) onNavegar;
   final List<Widget>? acoesHeader;
   final Widget child;
+  final bool estiloDashboard;
 
   const ShellLayout({
     super.key, required this.rotaAtiva, required this.titulo, required this.subtitulo,
     required this.icone, required this.onNavegar, this.acoesHeader, required this.child,
+    this.estiloDashboard = false,
   });
 
   @override
@@ -25,9 +27,13 @@ class ShellLayout extends StatelessWidget {
 
     return Scaffold(
       appBar: isDesktop ? null : AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: estiloDashboard ? AppColors.bgMain : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: estiloDashboard ? 0 : null,
         iconTheme: const IconThemeData(color: AppColors.primary),
-        title: Text(titulo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        title: estiloDashboard
+            ? null
+            : Text(titulo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
       ),
       drawer: isDesktop ? null : Drawer(child: _Sidebar(rotaAtiva: rotaAtiva, onNavegar: onNavegar)),
       body: Row(
@@ -66,7 +72,9 @@ class ShellLayout extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (valorSel != null)
+                          if (estiloDashboard) Flexible(child: _PerfilHeader()),
+                          if (estiloDashboard && unidadesAtivas.length > 1) const SizedBox(width: 12),
+                          if (valorSel != null && (!estiloDashboard || unidadesAtivas.length > 1))
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(60), border: Border.all(color: AppColors.border)),
@@ -95,6 +103,39 @@ class ShellLayout extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PerfilHeader extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.apartment, size: 14, color: AppColors.textMuted),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            state.nomeCliente,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE3EEFC),
+            borderRadius: BorderRadius.circular(60),
+          ),
+          child: Text(
+            state.tipoUsuarioFormatado,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.primaryDark),
+          ),
+        ),
+      ],
     );
   }
 }
