@@ -12,8 +12,9 @@ class PaginaDashboard extends StatelessWidget {
   Widget build(BuildContext context) {
     return ShellLayout(
       rotaAtiva: '/dashboard', titulo: 'Dashboard',
-      subtitulo: 'Bem-vindo(a), ${state.nomeUsuario}! (${state.tipoUsuarioFormatado})',
+      subtitulo: 'Bem-vindo(a), ${state.nomeUsuario}!',
       icone: Icons.pie_chart, onNavegar: onNavegar,
+      estiloDashboard: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -23,30 +24,25 @@ class PaginaDashboard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(child: _stat('${state.cursos.length}', 'Cursos', Icons.book)),
               const SizedBox(width: 8),
-              Expanded(child: _stat('${state.usuarios.length}', 'Usuários', Icons.people)),
+              Expanded(child: _stat('${state.usuarios.length}', 'Funcionários', Icons.people)),
               const SizedBox(width: 8),
               Expanded(child: _stat('${state.salas.length}', 'Salas', Icons.door_front_door)),
             ],
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 36),
           CardPainel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(children: [Icon(Icons.explore, color: AppColors.primary, size: 18), SizedBox(width: 8), Text('Navegação Rápida', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600))]),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 15, runSpacing: 15,
+                const Row(
                   children: [
-                    _atalho('Unidades', Icons.business, () => onNavegar('/unidades')),
-                    _atalho('Cursos', Icons.book, () => onNavegar('/cursos')),
-                    _atalho('Salas', Icons.door_front_door, () => onNavegar('/salas')),
-                    _atalho('Cronograma', Icons.calendar_month, () => onNavegar('/cronograma')),
-                    _atalho('Mapa de Salas', Icons.map, () => onNavegar('/mapa')),
-                    _atalho('Usuários', Icons.people, () => onNavegar('/usuarios')),
-                    _atalho('Sair', Icons.logout, () { state.logout(); onNavegar('/login'); }, perigo: true),
+                    Icon(Icons.explore, color: AppColors.primary, size: 20),
+                    SizedBox(width: 8),
+                    Text('Navegação Rápida', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textDark)),
                   ],
                 ),
+                const SizedBox(height: 16),
+                _atalhos(context),
               ],
             ),
           ),
@@ -55,38 +51,116 @@ class PaginaDashboard extends StatelessWidget {
     );
   }
 
+  /// Pergunta "Tem certeza?" antes de sair do app.
+  void _confirmarSaida(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Sair'),
+        content: const Text('Tem certeza que quer sair do Siga?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              state.logout();
+              onNavegar('/login');
+            },
+            child: const Text('Sair', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Atalhos só com texto. Celular: 2 por linha (o "Sair" ocupa a última linha inteira).
+  /// Tela larga: todos na mesma linha, como na foto.
+  Widget _atalhos(BuildContext context) {
+    final itens = <_Atalho>[
+      _Atalho('Unidades', () => onNavegar('/unidades')),
+      _Atalho('Cursos', () => onNavegar('/cursos')),
+      _Atalho('Salas', () => onNavegar('/salas')),
+      _Atalho('Cronograma', () => onNavegar('/cronograma')),
+      _Atalho('Mapa de Salas', () => onNavegar('/mapa')),
+      _Atalho('Usuários', () => onNavegar('/usuarios')),
+      _Atalho('Sair', () => _confirmarSaida(context), perigo: true),
+    ];
+    return LayoutBuilder(
+      builder: (context, c) {
+        const espaco = 12.0;
+        final colunas = c.maxWidth >= 700 ? itens.length : 2;
+        final larg = (c.maxWidth - espaco * (colunas - 1)) / colunas;
+        return Wrap(
+          spacing: espaco, runSpacing: espaco,
+          children: [
+            for (int i = 0; i < itens.length; i++)
+              SizedBox(
+                width: (colunas == 2 && i == itens.length - 1 && itens.length.isOdd) ? c.maxWidth : larg,
+                child: _botaoAtalho(itens[i]),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _botaoAtalho(_Atalho a) => InkWell(
+    onTap: a.tap,
+    borderRadius: BorderRadius.circular(10),
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: a.perigo ? AppColors.danger : const Color(0xFFEEF3FA)),
+      ),
+      child: Text(
+        a.nome, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 14, fontWeight: FontWeight.w500,
+          color: a.perigo ? AppColors.danger : AppColors.textBody,
+        ),
+      ),
+    ),
+  );
+
   Widget _stat(String num, String label, IconData icon) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFEBF0F8))),
+    padding: const EdgeInsets.fromLTRB(10, 12, 8, 12),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(num, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            Icon(icon, size: 20, color: AppColors.primary.withOpacity(0.25)),
+            Text(num, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+            Icon(icon, size: 18, color: AppColors.primary.withOpacity(0.2)),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+        const SizedBox(height: 2),
+        // Encolhe o texto para caber ("Funcionários" em telas estreitas) sem cortar.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        ),
       ],
     ),
   );
+}
 
-  Widget _atalho(String nome, IconData icon, VoidCallback tap, {bool perigo = false}) => InkWell(
-    onTap: tap,
-    borderRadius: BorderRadius.circular(12),
-    child: Container(
-      width: 145, padding: const EdgeInsets.symmetric(vertical: 20),
-      decoration: BoxDecoration(color: const Color(0xFFF8FAFF), borderRadius: BorderRadius.circular(12), border: Border.all(color: perigo ? AppColors.danger : const Color(0xFFEEF3FA))),
-      child: Column(
-        children: [
-          Icon(icon, color: perigo ? AppColors.danger : AppColors.primary, size: 28),
-          const SizedBox(height: 8),
-          Text(nome, style: TextStyle(fontWeight: FontWeight.w500, color: perigo ? AppColors.danger : AppColors.textBody)),
-        ],
-      ),
-    ),
-  );
+class _Atalho {
+  final String nome;
+  final VoidCallback tap;
+  final bool perigo;
+  const _Atalho(this.nome, this.tap, {this.perigo = false});
 }
