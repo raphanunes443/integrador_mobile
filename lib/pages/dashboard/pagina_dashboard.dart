@@ -29,7 +29,7 @@ class PaginaDashboard extends StatelessWidget {
               Expanded(child: _stat('${state.salas.length}', 'Salas', Icons.door_front_door)),
             ],
           ),
-          const SizedBox(height: 50),
+          const SizedBox(height: 200),
           CardPainel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
