@@ -21,15 +21,19 @@ class PaginaDashboard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: _stat('${state.unidades.length}', 'Unidades', Icons.business)),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(child: _stat('${state.cursos.length}', 'Cursos', Icons.book)),
-              const SizedBox(width: 8),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
               Expanded(child: _stat('${state.usuarios.length}', 'Funcionários', Icons.people)),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(child: _stat('${state.salas.length}', 'Salas', Icons.door_front_door)),
             ],
           ),
-          const SizedBox(height: 200),
+          const SizedBox(height: 20),
           CardPainel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -130,28 +134,37 @@ class PaginaDashboard extends StatelessWidget {
   );
 
   Widget _stat(String num, String label, IconData icon) => Container(
-    padding: const EdgeInsets.fromLTRB(10, 12, 8, 12),
+    padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Stack(
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(num, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-            Icon(icon, size: 18, color: AppColors.primary.withOpacity(0.2)),
-          ],
+        // Número e nome centralizados no card.
+        SizedBox(
+          width: double.infinity,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                num,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: AppColors.textDark),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 14, color: AppColors.textMuted)),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 2),
-        // Encolhe o texto para caber ("Funcionários" em telas estreitas) sem cortar.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        // Ícone claro no canto de cima, à direita.
+        Positioned(
+          top: 0, right: 0,
+          child: Icon(icon, size: 24, color: AppColors.primary.withValues(alpha: 0.2)),
         ),
       ],
     ),
