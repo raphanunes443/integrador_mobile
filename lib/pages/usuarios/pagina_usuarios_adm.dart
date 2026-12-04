@@ -4,6 +4,7 @@ import '../../core/app_colors.dart';
 import '../../core/sistema_state.dart';
 import '../../widgets/card_painel.dart';
 import '../../widgets/shell_layout.dart';
+import 'pagina_cadastrar_usuario.dart';
 
 class PaginaUsuariosAdm extends StatefulWidget {
   final Function(String) onNavegar;
@@ -60,6 +61,98 @@ class _PaginaUsuariosAdmState
     _busca.dispose();
 
     super.dispose();
+  }
+
+  // ==========================================================
+  // CADASTRO DE NOVOS USUÁRIOS
+  // ==========================================================
+
+  bool get _podeAbrirCadastro =>
+      _admin &&
+      state.podeCadastrarUsuario &&
+      !_ocupado &&
+      !state.carregando &&
+      !state.carregandoUnidades;
+
+  Future<void> _abrirCadastro() async {
+    if (!_podeAbrirCadastro) return;
+
+    final idResponsavel = state.idUsuario;
+    final idOrganizacao = state.idCliente;
+
+    FocusScope.of(context).unfocus();
+    setState(() => _ocupado = true);
+
+    try {
+      final cadastrado = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => const PaginaCadastrarUsuario(),
+        ),
+      );
+
+      if (!mounted ||
+          !state.possuiSessao ||
+          !_admin ||
+          state.idUsuario != idResponsavel ||
+          state.idCliente != idOrganizacao) {
+        return;
+      }
+
+      if (cadastrado == true) {
+        // O SistemaState já atualiza a lista após o cadastro.
+        // Limpa a pesquisa para não ocultar o novo registro.
+        _limparBusca();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _ocupado = false);
+      }
+    }
+  }
+
+  Widget _buildCabecalhoListagem() {
+    return const Row(
+      children: [
+        Icon(
+          Icons.people_outline,
+          color: AppColors.primary,
+          size: 20,
+        ),
+        SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            'Lista de Usuários',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textDark,
+            ),
+          ),
+        ),
+      ],
+    );
+
+  }
+
+  Widget _buildBotaoNovoUsuario() {
+    return ElevatedButton(
+      onPressed: _podeAbrirCadastro ? _abrirCadastro : null,
+      child: const Text(
+        'Novo usuário',
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.success,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+      ),
+    );
+
   }
 
   // ==========================================================
@@ -561,9 +654,9 @@ class _PaginaUsuariosAdmState
               color: AppColors.primary,
               padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
               child: Row(children: [
-                const Icon(Icons.badge_outlined, color: Colors.white, size: 21),
+                const Icon(Icons.manage_accounts_outlined, color: Colors.white, size: 21),
                 const SizedBox(width: 10),
-                const Expanded(child: Text('Detalhes do Usuário',
+                const Expanded(child: Text('Gerenciar Usuário',
                   style: TextStyle(color: Colors.white, fontSize: 16,
                     fontWeight: FontWeight.w700))),
                 IconButton(tooltip: 'Fechar', color: Colors.white,
@@ -687,9 +780,9 @@ class _PaginaUsuariosAdmState
 
   Widget _botaoDetalhes(Map<String, dynamic> usuario) {
     return IconButton(
-      tooltip: 'Ver detalhes do usuário',
+      tooltip: 'Gerenciar usuário',
       onPressed: _ocupado || state.carregando ? null : () => _verDetalhes(usuario),
-      icon: const Icon(Icons.visibility_outlined, size: 21),
+      icon: const Icon(Icons.manage_accounts_outlined, size: 21),
       color: AppColors.primary,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       padding: EdgeInsets.zero,
@@ -1470,21 +1563,7 @@ class _PaginaUsuariosAdmState
                 alinhamento: TextAlign.center,
               ),
 
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: 11,
-                  ),
-
-                  child: Icon(
-                    Icons.visibility_outlined,
-
-                    size: 18,
-
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
+              const SizedBox(height: 40),
             ],
           ),
 
@@ -1613,7 +1692,7 @@ class _PaginaUsuariosAdmState
               ),
 
               _celulaTabela(
-                'Detalhes',
+                'Ações',
 
                 cabecalho: true,
 
@@ -1677,91 +1756,186 @@ class _PaginaUsuariosAdmState
   // PAGINAÇÃO COMPACTA
   // ==========================================================
 
+  Future<void> _irParaPagina(int paginaAtual, int totalPaginas) async {
+    if (totalPaginas <= 1 || _ocupado || state.carregando) return;
+
+    final form = GlobalKey<FormState>();
+    String valor = '${paginaAtual + 1}';
+    final idResponsavel = state.idUsuario;
+    final idOrganizacao = state.idCliente;
+
+    void confirmar(BuildContext ctx) {
+      if (form.currentState?.validate() != true) return;
+      Navigator.of(ctx).pop(int.parse(valor.trim()) - 1);
+    }
+
+    final destino = await showDialog<int>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                color: AppColors.primary,
+                padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                child: Row(children: [
+                  const Icon(Icons.find_in_page_outlined,
+                    color: Colors.white, size: 21),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Ir para página',
+                    style: TextStyle(color: Colors.white, fontSize: 16,
+                      fontWeight: FontWeight.w700))),
+                  IconButton(
+                    tooltip: 'Cancelar',
+                    color: Colors.white,
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Form(
+                  key: form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Páginas disponíveis: 1 a $totalPaginas',
+                        style: const TextStyle(color: AppColors.textBody,
+                          fontSize: 13, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        initialValue: valor,
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.go,
+                        decoration: InputDecoration(
+                          labelText: 'Número da página',
+                          filled: true,
+                          fillColor: AppColors.inputBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onChanged: (texto) => valor = texto,
+                        onFieldSubmitted: (_) => confirmar(ctx),
+                        validator: (texto) {
+                          final numero = int.tryParse((texto ?? '').trim());
+                          if (numero == null ||
+                              numero < 1 || numero > totalPaginas) {
+                            return 'Informe uma página de 1 a $totalPaginas.';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              _rodapeModal(
+                secundario: _botaoSecundario('Cancelar', () => Navigator.of(ctx).pop()),
+                principal: _botaoPrincipal('Ir para página',
+                  Icons.arrow_forward, AppColors.primary, () => confirmar(ctx)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted || destino == null ||
+        !_admin || !state.possuiSessao ||
+        state.idUsuario != idResponsavel ||
+        state.idCliente != idOrganizacao) return;
+
+    // O build limita a página novamente caso a listagem tenha mudado.
+    setState(() => _pagina = destino);
+  }
+
   Widget _buildPaginacao(
     int paginaAtual,
     int totalPaginas,
+    int totalRegistros,
   ) {
-    if (totalPaginas <= 1) {
-      return const SizedBox.shrink();
+    if (totalRegistros == 0) return const SizedBox.shrink();
+
+    final primeiro = paginaAtual * _registrosPorPagina + 1;
+    final ultimo = ((paginaAtual + 1) * _registrosPorPagina)
+        .clamp(0, totalRegistros).toInt();
+    final habilitado = !_ocupado && !state.carregando;
+    final temAnterior = habilitado && paginaAtual > 0;
+    final temProxima = habilitado && paginaAtual + 1 < totalPaginas;
+
+    Widget navegar(String dica, IconData icone, int destino, bool ativo) {
+      return IconButton(
+        tooltip: dica,
+        onPressed: ativo ? () => setState(() => _pagina = destino) : null,
+        icon: Icon(icone, size: 21),
+        color: AppColors.primary,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      );
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-
-      child: Wrap(
-        alignment: WrapAlignment.center,
-
-        crossAxisAlignment:
-            WrapCrossAlignment.center,
-
-        spacing: 4,
-
-        runSpacing: 4,
-
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IconButton(
-            tooltip: 'Página anterior',
-
-            onPressed: paginaAtual > 0
-                ? () {
-                    setState(() {
-                      _pagina = paginaAtual - 1;
-                    });
-                  }
-                : null,
-
-            icon: const Icon(
-              Icons.chevron_left,
-
-              size: 20,
-            ),
+          const Divider(color: AppColors.border, height: 1),
+          const SizedBox(height: 12),
+          Text(
+            'Exibindo $primeiro–$ultimo de $totalRegistros usuários',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
-
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-
-              vertical: 8,
-            ),
-
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-
-              borderRadius:
-                  BorderRadius.circular(6),
-            ),
-
-            child: Text(
-              '${paginaAtual + 1} de $totalPaginas',
-
-              style: const TextStyle(
-                fontSize: 12,
-
-                color: Colors.white,
-
-                fontWeight: FontWeight.w600,
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 0,
+            runSpacing: 4,
+            children: [
+              navegar('Primeira página', Icons.first_page, 0, temAnterior),
+              navegar('Página anterior', Icons.chevron_left,
+                paginaAtual - 1, temAnterior),
+              OutlinedButton(
+                onPressed: habilitado && totalPaginas > 1
+                    ? () => _irParaPagina(paginaAtual, totalPaginas)
+                    : null,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  side: const BorderSide(color: AppColors.border),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text('Página ${paginaAtual + 1} de $totalPaginas',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+              navegar('Próxima página', Icons.chevron_right,
+                paginaAtual + 1, temProxima),
+              navegar('Última página', Icons.last_page,
+                totalPaginas - 1, temProxima),
+            ],
+          ),
+          if (totalPaginas > 1) ...[
+            const SizedBox(height: 4),
+            Center(
+              child: TextButton.icon(
+                onPressed: habilitado
+                    ? () => _irParaPagina(paginaAtual, totalPaginas)
+                    : null,
+                icon: const Icon(Icons.find_in_page_outlined, size: 17),
+                label: Text('Ir para página (1–$totalPaginas)',
+                  textAlign: TextAlign.center),
               ),
             ),
-          ),
-
-          IconButton(
-            tooltip: 'Próxima página',
-
-            onPressed:
-                paginaAtual + 1 < totalPaginas
-                    ? () {
-                        setState(() {
-                          _pagina = paginaAtual + 1;
-                        });
-                      }
-                    : null,
-
-            icon: const Icon(
-              Icons.chevron_right,
-
-              size: 20,
-            ),
-          ),
+          ],
         ],
       ),
     );
@@ -1905,6 +2079,9 @@ class _PaginaUsuariosAdmState
 
       onNavegar: widget.onNavegar,
 
+      acoesAoLadoDaUnidade: _admin,
+      acoesHeader: _admin ? [_buildBotaoNovoUsuario()] : null,
+
       child: !_admin
           ? _buildAcessoRestrito()
           : Column(
@@ -1923,35 +2100,7 @@ class _PaginaUsuariosAdmState
                     children: [
                       // Título da listagem.
 
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.people_outline,
-
-                            color: AppColors.primary,
-
-                            size: 20,
-                          ),
-
-                          SizedBox(width: 7),
-
-                          Expanded(
-                            child: Text(
-                              'Lista de Usuários',
-
-                              style: TextStyle(
-                                fontSize: 16,
-
-                                fontWeight:
-                                    FontWeight.w700,
-
-                                color:
-                                    AppColors.textDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      _buildCabecalhoListagem(),
 
                       const SizedBox(height: 10),
 
@@ -1977,8 +2126,8 @@ class _PaginaUsuariosAdmState
 
                       _buildPaginacao(
                         paginaAtual,
-
                         totalPaginas,
+                        usuarios.length,
                       ),
                     ],
                   ),

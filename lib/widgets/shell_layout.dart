@@ -9,11 +9,13 @@ class ShellLayout extends StatelessWidget {
   final List<Widget>? acoesHeader;
   final Widget child;
   final bool estiloDashboard;
+  final bool acoesAoLadoDaUnidade;
 
   const ShellLayout({
     super.key, required this.rotaAtiva, required this.titulo, required this.subtitulo,
     required this.icone, required this.onNavegar, this.acoesHeader, required this.child,
     this.estiloDashboard = false,
+    this.acoesAoLadoDaUnidade = false,
   });
 
   @override
@@ -24,6 +26,76 @@ class ShellLayout extends StatelessWidget {
     final valorSel = idsAtivos.contains(state.idUnidadeAtiva)
         ? state.idUnidadeAtiva
         : (idsAtivos.isNotEmpty ? idsAtivos.first as int : null);
+
+    final usarLinhaDeAcoes = acoesAoLadoDaUnidade &&
+        !estiloDashboard && (acoesHeader?.isNotEmpty ?? false);
+
+    Widget linhaDeAcoes() {
+      final seletor = Container(
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(60), border: Border.all(color: AppColors.border)),
+  child: DropdownButtonHideUnderline(
+    child: DropdownButton<int>(
+      value: valorSel,
+      isExpanded: true,
+      icon: const Icon(Icons.swap_horiz, size: 18, color: AppColors.primary),
+      items: unidadesAtivas.map((u) => DropdownMenuItem<int>(
+        value: u['id_unidade'] as int,
+        child: Text(u['nome_unidade'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      )).toList(),
+      onChanged: (v) { if (v != null) state.trocarUnidade(v); },
+    ),
+  ),
+);
+      final acoes = Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
+        children: acoesHeader!,
+      );
+
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final escala = MediaQuery.textScalerOf(context).scale(1);
+          if (valorSel == null) {
+            return Align(alignment: Alignment.centerRight, child: acoes);
+          }
+          if (constraints.maxWidth < 260 || escala > 1.4) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: seletor,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerRight, child: acoes),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: seletor,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              acoes,
+            ],
+          );
+        },
+      );
+    }
 
     return Scaffold(
       appBar: isDesktop ? null : AppBar(
@@ -62,13 +134,17 @@ class ShellLayout extends StatelessWidget {
                             children: [
                               Icon(icone, color: AppColors.primary, size: 24),
                               const SizedBox(width: 10),
-                              Text(titulo, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+                              if (usarLinhaDeAcoes)
+                                Flexible(child: Text(titulo, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.textDark)))
+                              else
+                                Text(titulo, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.textDark)),
                             ],
                           ),
                           const SizedBox(height: 4),
                           Text(subtitulo, style: const TextStyle(fontSize: 14, color: AppColors.textMuted)),
                         ],
                       ),
+                      if (!usarLinhaDeAcoes)
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -95,6 +171,10 @@ class ShellLayout extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (usarLinhaDeAcoes) ...[
+                    const SizedBox(height: 12),
+                    linhaDeAcoes(),
+                  ],
                   const SizedBox(height: 24),
                   child,
                 ],

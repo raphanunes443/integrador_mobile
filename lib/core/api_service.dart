@@ -631,6 +631,32 @@ class ApiService {
   }
 
   // ==========================================================
+  // USUÁRIOS — CADASTRO
+  // ==========================================================
+
+  static Future<Map<String, dynamic>> cadastrarUsuario({
+    required String nome,
+    required String email,
+    String telefone = '',
+    required String cargo,
+    required List<int> unidades,
+    int? idUnidadeAtiva,
+  }) {
+    return _registro(
+      'cadastrar_usuario',
+      dados: {
+        'nome_usuario': nome.trim(),
+        'email_usuario': email.trim(),
+        'telefone_usuario': telefone.trim(),
+        'cargo': cargo.trim(),
+        'unidades': unidades.toSet().toList(),
+        if (idUnidadeAtiva != null)
+          'id_unidade_ativa': idUnidadeAtiva,
+      },
+    );
+  }
+
+  // ==========================================================
   // USUÁRIOS — ALTERAR STATUS
   // ==========================================================
 

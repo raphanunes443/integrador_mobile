@@ -1374,6 +1374,250 @@ class SistemaState extends ChangeNotifier {
   }
 
   // ==========================================================
+  // CADASTRAR USUÁRIO
+  // ==========================================================
+
+  bool get podeCadastrarUsuario => _podeGerenciar;
+
+  Future<Map<String, dynamic>?> cadastrarUsuario({
+    required String nome,
+    required String email,
+    String telefone = '',
+    required String cargo,
+    required List<int> unidadesSelecionadas,
+  }) async {
+    if (!logado) {
+      setFlash('Realize o login para continuar.', ok: false);
+      return null;
+    }
+
+    if (!ApiService.possuiSessao) {
+      _encerrarSessao(
+        'Sua sessão expirou. Realize o login novamente.',
+        ok: false,
+      );
+      return null;
+    }
+
+    if (!podeCadastrarUsuario) {
+      setFlash(
+        'Você não possui permissão para cadastrar usuários.',
+        ok: false,
+      );
+      return null;
+    }
+
+    if (carregando || carregandoUnidades) {
+      setFlash('Existe uma operação em andamento.', ok: false);
+      return null;
+    }
+
+    nome = nome.trim();
+    email = email.trim();
+    telefone = telefone.trim();
+    cargo = cargo.trim();
+
+    if (nome.isEmpty || email.isEmpty || cargo.isEmpty) {
+      setFlash('Preencha todos os campos obrigatórios.', ok: false);
+      return null;
+    }
+
+    if (nome.length > 100 || email.length > 100) {
+      setFlash(
+        'O nome e o e-mail devem possuir até 100 caracteres cada.',
+        ok: false,
+      );
+      return null;
+    }
+
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setFlash('Informe um e-mail válido.', ok: false);
+      return null;
+    }
+
+    if (telefone.isNotEmpty) {
+      final numeros = telefone.replaceAll(RegExp(r'\D'), '');
+
+      if (!RegExp(r'^[0-9()+\s-]+$').hasMatch(telefone) ||
+          ![10, 11].contains(numeros.length)) {
+        setFlash('Informe um telefone válido.', ok: false);
+        return null;
+      }
+
+      telefone = numeros;
+    }
+
+    const cargosPermitidos = [
+      'admin_cliente',
+      'coordenador',
+      'professor',
+      'auxiliar',
+      'gerente',
+      'secretaria',
+      'portaria',
+    ];
+
+    if (!cargosPermitidos.contains(cargo)) {
+      setFlash('Selecione um cargo válido.', ok: false);
+      return null;
+    }
+
+    final administrador = tipoUsuario == 'admin_cliente';
+    final unidadeAtual = idUnidadeAtiva;
+    final List<int> ids;
+
+    if (administrador) {
+      ids = unidadesSelecionadas.toSet().toList();
+
+      if (ids.isEmpty) {
+        setFlash('Selecione pelo menos uma unidade.', ok: false);
+        return null;
+      }
+
+      if (ids.any(
+        (id) => id <= 0 ||
+            !unidades.any((u) => u['id_unidade'] == id),
+      )) {
+        setFlash('Existe uma unidade não autorizada.', ok: false);
+        return null;
+      }
+    } else {
+      if (cargo == 'admin_cliente') {
+        setFlash(
+          'Coordenadores não podem cadastrar administradores.',
+          ok: false,
+        );
+        return null;
+      }
+
+      if (unidadeAtual == null ||
+          !unidadesAtivas.any((u) => u['id_unidade'] == unidadeAtual)) {
+        setFlash('Selecione uma unidade ativa válida.', ok: false);
+        return null;
+      }
+
+      // O coordenador cadastra somente na unidade atual.
+      ids = [unidadeAtual];
+    }
+
+    final versao = _versaoSessao;
+
+    carregando = true;
+    notifyListeners();
+
+    try {
+      // As permissões definitivas são verificadas no servidor.
+      final resultado = await ApiService.cadastrarUsuario(
+        nome: nome,
+        email: email,
+        telefone: telefone,
+        cargo: cargo,
+        unidades: ids,
+        idUnidadeAtiva: administrador ? null : unidadeAtual,
+      );
+
+      if (!_sessaoValida(versao)) {
+        return null;
+      }
+
+      // Não guardar a senha provisória em usuarios, flashMsg,
+      // atributos do estado global ou logs.
+      final senha = resultado['senha_provisoria'];
+
+      if (resultado['sucesso'] != true ||
+          resultado['id_usuario'] is! int ||
+          senha is! String ||
+          senha.isEmpty) {
+        setFlash(
+          'Não foi possível confirmar todos os dados do cadastro. '
+          'Verifique a listagem antes de tentar novamente.',
+          ok: false,
+        );
+        return null;
+      }
+
+      // O cadastro já foi confirmado. Uma falha na consulta
+      // posterior não deve ser interpretada como falha de gravação.
+      var listagemAtualizada = true;
+
+      if (administrador) {
+        try {
+          final novosUsuarios = await ApiService.listarUsuarios();
+
+          if (!_sessaoValida(versao)) {
+            return null;
+          }
+
+          usuarios = novosUsuarios;
+        } catch (erro) {
+          if (_versaoSessao != versao) {
+            return null;
+          }
+
+          if (erro is ApiException && erro.sessaoExpirada) {
+            _encerrarSessao(
+              'Cadastro realizado, mas a sessão expirou. '
+              'Realize o login novamente.',
+              ok: false,
+            );
+            return null;
+          }
+
+          // Se a permissão foi revogada, não exibir credenciais.
+          if (erro is ApiException && erro.statusCode == 403) {
+            setFlash(
+              'Cadastro realizado, mas o acesso à listagem foi negado.',
+              ok: false,
+            );
+            return null;
+          }
+
+          listagemAtualizada = false;
+        }
+      }
+
+      if (!_sessaoValida(versao)) {
+        return null;
+      }
+
+      if (listagemAtualizada) {
+        setFlash('Usuário cadastrado com sucesso.');
+      } else {
+        setFlash(
+          'Usuário cadastrado com sucesso. '
+          'Não foi possível atualizar a listagem. '
+          'Atualize os dados manualmente.',
+          ok: false,
+        );
+      }
+
+      // Retorno local destinado à tela de cadastro.
+      // A senha deve ser exibida apenas à sessão responsável.
+      if (!_sessaoValida(versao)) {
+        return null;
+      }
+
+      return {
+        ...resultado,
+        'listagem_atualizada': listagemAtualizada,
+      };
+    } catch (erro) {
+      _tratarErro(
+        erro,
+        versao,
+        padrao: 'Não foi possível confirmar o cadastro do usuário. '
+            'Verifique a listagem antes de tentar novamente.',
+      );
+      return null;
+    } finally {
+      if (_versaoSessao == versao) {
+        carregando = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  // ==========================================================
   // ALTERAR STATUS DO USUÁRIO
   // ==========================================================
 
