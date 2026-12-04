@@ -283,11 +283,37 @@ class _Sidebar extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () { state.logout(); onNavegar('/login'); },
+              onPressed: () => _confirmarSaida(context),
               icon: const Icon(Icons.logout, size: 16),
               label: const Text('Sair'),
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(60))),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pergunta "Tem certeza?" antes de sair do app.
+  void _confirmarSaida(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Sair'),
+        content: const Text('Tem certeza que quer sair do Siga?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              state.logout();
+              onNavegar('/login');
+            },
+            child: const Text('Sair', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
