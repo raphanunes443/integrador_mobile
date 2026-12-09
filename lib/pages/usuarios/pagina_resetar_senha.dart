@@ -57,7 +57,12 @@ class _PaginaResetarSenhaState extends State<PaginaResetarSenha> {
           .maybeSingle();
       final v = r?['data_ultimo_acesso'];
       if (v == null || !mounted) return;
-      final d = DateTime.parse(v.toString()).toLocal();
+      // O banco guarda em UTC; mostra no horário de Brasília (UTC-3).
+      final bruto = DateTime.parse(v.toString());
+      final utc = bruto.isUtc
+          ? bruto
+          : DateTime.utc(bruto.year, bruto.month, bruto.day, bruto.hour, bruto.minute, bruto.second);
+      final d = utc.subtract(const Duration(hours: 3));
       String dois(int n) => n.toString().padLeft(2, '0');
       setState(() => _ultimoAcesso =
           '${dois(d.day)}/${dois(d.month)}/${d.year} ${dois(d.hour)}:${dois(d.minute)}');
@@ -264,8 +269,7 @@ class _PaginaResetarSenhaState extends State<PaginaResetarSenha> {
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.primary, width: 1.5)),
     ),
   );
-
-  /// Bolinha vermelha que fica verde quando o requisito é cumprido.
+/// Quando esta certo confirma com verde
   Widget _req(String texto, bool ok) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
