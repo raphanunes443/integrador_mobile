@@ -7,6 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'supabase_config.dart';
@@ -47,17 +48,26 @@ class ApiService {
   static const Duration _timeout = Duration(seconds: 30);
 
   // ==========================================================
-  // CONTROLE DE SESSÃO
+  // CONTROLE DE SESSÃO E ARMAZENAMENTO SEGURO
   // ==========================================================
 
+  static const _storage = FlutterSecureStorage();
+  static const _chaveSessao = 'siga_mobile_refresh_token_v1';
+  static const _margem = Duration(seconds: 30);
+  static const _validadeMaximaRefresh = 90 * 24 * 60 * 60;
+
   static String? _token;
+  static String? _refreshToken;
   static DateTime? _expiracao;
-
   static int _versaoSessao = 0;
+  static Future<Map<String, dynamic>>? _renovacao;
+  static Future<void> _filaStorage = Future<void>.value();
 
-  static bool get possuiSessao {
+  // Uma sessão pode ser renovável mesmo sem Access Token válido.
+  static bool get possuiSessao => _refreshToken != null;
+
+  static bool get possuiTokenValido {
     final expiracao = _expiracao;
-
     return _token != null &&
         expiracao != null &&
         DateTime.now().isBefore(expiracao);
@@ -67,24 +77,50 @@ class ApiService {
 
   static Duration get tempoRestante {
     final expiracao = _expiracao;
-
-    if (expiracao == null) {
-      return Duration.zero;
-    }
-
+    if (expiracao == null) return Duration.zero;
     final restante = expiracao.difference(DateTime.now());
-
     return restante.isNegative ? Duration.zero : restante;
   }
 
-  // ==========================================================
-  // ENCERRAR SESSÃO
-  // ==========================================================
+  static void _conferirVersao(int versao) {
+    if (versao != _versaoSessao) {
+      throw const ApiException(
+        'A sessão foi encerrada ou substituída.',
+        statusCode: 401,
+      );
+    }
+  }
 
-  static void logout() {
-    _token = null;
-    _expiracao = null;
+  // Serializa leituras, gravações e exclusões. Um logout não
+  // pode ser sobrescrito por uma renovação iniciada anteriormente.
+  static Future<T> _comStorage<T>(Future<T> Function() operacao) {
+    final tarefa = _filaStorage.then<T>((_) => operacao());
+    _filaStorage = tarefa.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return tarefa;
+  }
+
+  static void liberarMemoria() {
     _versaoSessao++;
+    _token = null;
+    _refreshToken = null;
+    _expiracao = null;
+    _renovacao = null;
+  }
+
+  // A exclusão deve ser aguardada pelo SistemaState no logout manual.
+  // O Future mantém compatibilidade de assinatura com chamadas antigas
+  // que não utilizavam o retorno, mas elas deverão ser atualizadas.
+  static Future<void> logout() {
+    liberarMemoria();
+    return _comStorage<void>(() async {
+      try {
+        await _storage.delete(key: _chaveSessao);
+      } catch (_) {
+        throw const ApiException(
+          'Não foi possível remover a sessão armazenada. Tente sair novamente.',
+        );
+      }
+    });
   }
 
   // ==========================================================
@@ -178,82 +214,36 @@ class ApiService {
   // COMUNICAÇÃO COM AS EDGE FUNCTIONS
   // ==========================================================
 
-  static Future<Map<String, dynamic>> _executar({
+  static Future<Map<String, dynamic>> _requisitar({
     required String funcao,
     required Map<String, dynamic> corpo,
-    bool autenticado = true,
+    required int versao,
+    String? token,
   }) async {
-    final versaoAtual = _versaoSessao;
-
+    _conferirVersao(versao);
     final headers = <String, String>{
       'Content-Type': 'application/json',
+      if (token != null) 'x-siga-token': token,
     };
-
-    // O SDK do Supabase mantém a autorização padrão
-    // configurada durante a inicialização do aplicativo.
-    //
-    // O token exclusivo do SIGA utiliza outro cabeçalho.
-
-    if (autenticado) {
-      if (!possuiSessao) {
-        logout();
-
-        throw const ApiException(
-          'Sua sessão expirou. Realize o login novamente.',
-          statusCode: 401,
-        );
-      }
-
-      headers['x-siga-token'] = _token!;
-    }
 
     try {
       final resposta = await supabase.functions
-          .invoke(
-            funcao,
-            method: HttpMethod.post,
-            headers: headers,
-            body: corpo,
-          )
+          .invoke(funcao, method: HttpMethod.post, headers: headers, body: corpo)
           .timeout(_timeout);
-
-      if (versaoAtual != _versaoSessao) {
-        throw const ApiException(
-          'A sessão foi encerrada ou substituída.',
-          statusCode: 401,
-        );
-      }
-
+      _conferirVersao(versao);
       final resultado = _converterMapa(resposta.data);
-
       if (resultado['sucesso'] != true) {
-        if (autenticado && resposta.status == 401) {
-          logout();
-        }
-
         throw ApiException(
-          _mensagemErro(
-            resultado,
-            resposta.status,
-          ),
+          _mensagemErro(resultado, resposta.status),
           statusCode: resposta.status,
         );
       }
-
       return resultado;
     } on FunctionException catch (erro) {
-      if (autenticado && erro.status == 401 && versaoAtual == _versaoSessao) {
-        logout();
-      }
-
-      throw ApiException(
-        _mensagemErro(
-          erro.details,
-          erro.status,
-        ),
-        statusCode: erro.status,
-      );
+      _conferirVersao(versao);
+      throw ApiException(_mensagemErro(erro.details, erro.status), statusCode: erro.status);
     } on TimeoutException {
+      _conferirVersao(versao);
       throw const ApiException(
         'O servidor demorou para responder. '
         'Verifique sua conexão e o estado da operação.',
@@ -261,87 +251,102 @@ class ApiService {
     } on ApiException {
       rethrow;
     } catch (_) {
+      _conferirVersao(versao);
       throw const ApiException(
-        'Não foi possível comunicar com o servidor. '
-        'Verifique sua conexão.',
+        'Não foi possível comunicar com o servidor. Verifique sua conexão.',
       );
     }
   }
 
-  // ==========================================================
-  // AUTENTICAÇÃO
-  // ==========================================================
-
-  static Future<Map<String, dynamic>> login({
-    required String email,
-    required String senha,
+  static Future<Map<String, dynamic>> _executar({
+    required String funcao,
+    required Map<String, dynamic> corpo,
   }) async {
-    final emailLimpo = email.trim();
-
-    if (emailLimpo.isEmpty || senha.isEmpty) {
-      throw const ApiException(
-        'Preencha todos os campos.',
-        statusCode: 400,
-      );
+    final versao = _versaoSessao;
+    if (!possuiSessao) {
+      throw const ApiException('Realize o login novamente.', statusCode: 401);
     }
 
-    logout();
+    if (!possuiTokenValido) await renovarSessao();
+    _conferirVersao(versao);
+    final tokenUsado = _token!;
+    try {
+      return await _requisitar(funcao: funcao, corpo: corpo, versao: versao, token: tokenUsado);
+    } on ApiException catch (erro) {
+      _conferirVersao(versao);
+      // A siga-api retorna 401 antes de executar suas operações.
+      // Nunca repetir automaticamente falhas de rede, timeout ou 403.
+      if (erro.statusCode != 401) rethrow;
+    }
 
-    final inicio = DateTime.now();
+    // Se outra chamada já renovou o token, reutiliza o novo.
+    if (_token == tokenUsado || !possuiTokenValido) await renovarSessao();
+    _conferirVersao(versao);
+    final novoToken = _token!;
+    try {
+      return await _requisitar(funcao: funcao, corpo: corpo, versao: versao, token: novoToken);
+    } on ApiException catch (erro) {
+      _conferirVersao(versao);
+      if (erro.statusCode == 401) {
+        if (_token != novoToken) {
+          throw const ApiException('A sessão foi renovada. Tente novamente.');
+        }
+        await logout();
+      }
+      rethrow;
+    }
+  }
 
-    final resultado = await _executar(
-      funcao: _funcaoLogin,
-      autenticado: false,
-      corpo: {
-        'email': emailLimpo,
-        'senha': senha,
-      },
-    );
+  // ==========================================================
+  // AUTENTICAÇÃO E PERSISTÊNCIA
+  // ==========================================================
 
-    final tokenRecebido = resultado['token'];
+  static Future<Map<String, dynamic>> _receberSessao(
+    Map<String, dynamic> resultado,
+    DateTime inicio,
+    int versao,
+  ) async {
+    _conferirVersao(versao);
+    final token = resultado['token'];
+    final refresh = resultado['refresh_token'];
     final validade = resultado['expira_em'];
-
-    if (tokenRecebido is! String ||
-        tokenRecebido.isEmpty ||
-        validade is! int ||
-        validade <= 0 ||
-        validade > 1800) {
-      throw const ApiException(
-        'O servidor não retornou uma sessão válida.',
-      );
+    final validadeRefresh = resultado['refresh_expira_em'];
+    if (token is! String || token.isEmpty || token.length > 4096 ||
+        refresh is! String || refresh.isEmpty || refresh.length > 4096 ||
+        validade is! int || validade <= 0 || validade > 1800 ||
+        validadeRefresh is! int || validadeRefresh <= 0 ||
+        validadeRefresh > _validadeMaximaRefresh) {
+      throw const ApiException('O servidor não retornou uma sessão válida.');
     }
-
-    final usuario = _converterMapa(
-      resultado['usuario'],
-    );
-
-    final cliente = _converterMapa(
-      resultado['cliente'],
-    );
-
-    // Margem de segurança para evitar utilizar
-    // um token muito próximo de sua expiração.
-
-    final vencimento = inicio.add(
-      Duration(
-        seconds: validade > 15 ? validade - 15 : validade,
-      ),
-    );
-
+    final usuario = _converterMapa(resultado['usuario']);
+    final cliente = _converterMapa(resultado['cliente']);
+    if (usuario['id_usuario'] is! int || usuario['id_cliente'] is! int ||
+        usuario['id_cliente'] != cliente['id_cliente'] ||
+        usuario['status_usuario'] != 'ativo' || cliente['status_cliente'] != 'ativo') {
+      throw const ApiException('Dados de autenticação inválidos.');
+    }
+    final vencimento = inicio.add(Duration(seconds: validade)).subtract(_margem);
     if (!DateTime.now().isBefore(vencimento)) {
-      throw const ApiException(
-        'A sessão recebida já expirou.',
-        statusCode: 401,
-      );
+      throw const ApiException('O token recebido está próximo de expirar. Tente novamente.');
     }
 
-    _token = tokenRecebido;
-    _expiracao = vencimento;
-    _versaoSessao++;
+    // Persiste apenas o Refresh Token. O Access Token fica em memória.
+    // Não grava senha, hash, perfil ou dados de negócio no dispositivo.
+    await _comStorage<void>(() async {
+      _conferirVersao(versao);
+      try {
+        await _storage.write(key: _chaveSessao, value: refresh);
+      } catch (_) {
+        throw const ApiException('Não foi possível salvar a sessão com segurança. Tente novamente.');
+      }
+      _conferirVersao(versao);
+      _token = token;
+      _refreshToken = refresh;
+      _expiracao = vencimento;
+    });
+    _conferirVersao(versao);
 
-    // O token permanece dentro do ApiService.
-    // Não é necessário disponibilizá-lo ao SistemaState.
-
+    // Nunca disponibilizar os tokens ao SistemaState ou às páginas.
     return {
       'sucesso': true,
       'mensagem': resultado['mensagem'],
@@ -349,6 +354,87 @@ class ApiService {
       'cliente': cliente,
       'expira_em': validade,
     };
+  }
+
+  static Future<Map<String, dynamic>> login({
+    required String email,
+    required String senha,
+  }) async {
+    final emailLimpo = email.trim();
+    if (emailLimpo.isEmpty || senha.isEmpty) {
+      throw const ApiException('Preencha todos os campos.', statusCode: 400);
+    }
+    final limpeza = logout();
+    final versao = _versaoSessao;
+    await limpeza;
+    _conferirVersao(versao);
+    final inicio = DateTime.now();
+    final resultado = await _requisitar(
+      funcao: _funcaoLogin,
+      corpo: {'email': emailLimpo, 'senha': senha},
+      versao: versao,
+    );
+    return _receberSessao(resultado, inicio, versao);
+  }
+
+  // Uma única renovação em andamento, compartilhada pelas chamadas.
+  static Future<Map<String, dynamic>> renovarSessao() {
+    final emAndamento = _renovacao;
+    if (emAndamento != null) return emAndamento;
+    final versao = _versaoSessao;
+    final refresh = _refreshToken;
+    if (refresh == null) {
+      return Future.error(const ApiException('Realize o login novamente.', statusCode: 401));
+    }
+    late final Future<Map<String, dynamic>> tarefa;
+    tarefa = _renovarInterno(refresh, versao).whenComplete(() {
+      if (identical(_renovacao, tarefa)) _renovacao = null;
+    });
+    _renovacao = tarefa;
+    return tarefa;
+  }
+
+  static Future<Map<String, dynamic>> _renovarInterno(String refresh, int versao) async {
+    final inicio = DateTime.now();
+    try {
+      final resultado = await _requisitar(
+        funcao: _funcaoLogin,
+        corpo: {'acao': 'renovar_sessao', 'refresh_token': refresh},
+        versao: versao,
+      );
+      return await _receberSessao(resultado, inicio, versao);
+    } on ApiException catch (erro) {
+      _conferirVersao(versao);
+      if (erro.statusCode == 401 || erro.statusCode == 403) {
+        await logout();
+        throw ApiException(erro.mensagem, statusCode: 401);
+      }
+      // Falhas temporárias não removem as credenciais persistidas.
+      rethrow;
+    }
+  }
+
+  // Retorna null apenas se não houver sessão salva. Falhas transitórias
+  // devem apresentar opção de tentar novamente, não apagar a sessão.
+  static Future<Map<String, dynamic>?> restaurarSessao() async {
+    final versao = _versaoSessao;
+    if (_refreshToken == null) {
+      await _comStorage<void>(() async {
+        _conferirVersao(versao);
+        if (_refreshToken != null) return;
+        String? salvo;
+        try {
+          salvo = await _storage.read(key: _chaveSessao);
+        } catch (_) {
+          throw const ApiException('Não foi possível acessar a sessão armazenada. Tente novamente.');
+        }
+        _conferirVersao(versao);
+        if (salvo != null && salvo.isNotEmpty) _refreshToken = salvo;
+      });
+    }
+    _conferirVersao(versao);
+    if (_refreshToken == null) return null;
+    return renovarSessao();
   }
 
   // ==========================================================
@@ -690,7 +776,7 @@ class ApiService {
     );
 
     // Exige um novo login após a alteração da senha.
-    logout();
+    await logout();
   }
 
   // ==========================================================

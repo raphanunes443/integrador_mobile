@@ -294,30 +294,18 @@ class _Sidebar extends StatelessWidget {
     );
   }
 
-  /// Pergunta "Tem certeza?" antes de sair do app.
-  void _confirmarSaida(BuildContext context) {
-    showDialog(
+  /// Confirma a saída e aguarda a exclusão da sessão armazenada.
+  Future<void> _confirmarSaida(BuildContext context) async {
+    if (state.encerrandoSessao) return;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Sair'),
-        content: const Text('Tem certeza que quer sair do Siga?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              state.logout();
-              onNavegar('/login');
-            },
-            child: const Text('Sair', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
-          ),
-        ],
-      ),
+      barrierDismissible: false,
+      builder: (_) => const _DialogoSaida(),
     );
+
+    // O main.dart observa state.logado e redireciona para o login.
+    // Não navegar antes da confirmação da exclusão persistente.
   }
 
   Widget _nav(BuildContext context, IconData icon, String label, String rota, {String? badge}) {
@@ -345,6 +333,257 @@ class _Sidebar extends StatelessWidget {
                   child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// CONFIRMAÇÃO E ENCERRAMENTO DA SESSÃO
+// ============================================================
+
+class _DialogoSaida extends StatefulWidget {
+  const _DialogoSaida();
+
+  @override
+  State<_DialogoSaida> createState() => _DialogoSaidaState();
+}
+
+class _DialogoSaidaState extends State<_DialogoSaida> {
+  bool _encerrando = false;
+  bool _tentouSair = false;
+  String? _erro;
+
+  Future<void> _sair() async {
+    if (_encerrando || state.encerrandoSessao) return;
+
+    setState(() {
+      _encerrando = true;
+      _tentouSair = true;
+      _erro = null;
+    });
+
+    try {
+      await state.logout();
+
+      if (!mounted) return;
+
+      // SistemaState registra falhas de exclusão em vez de
+      // necessariamente lançar uma exceção.
+      final erro = state.erroEncerramentoSessao;
+      if (erro != null || state.logado || state.encerrandoSessao) {
+        setState(() {
+          _encerrando = false;
+          _erro = erro ??
+              'Não foi possível confirmar a saída. Tente novamente.';
+        });
+        return;
+      }
+
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _encerrando = false;
+        _erro = 'Não foi possível encerrar a sessão. Tente novamente.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      // Mantém a proteção durante a exclusão da sessão.
+      canPop: !_tentouSair,
+      child: Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 24,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Cabeçalho do modal.
+                Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFDE8E8),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.logout,
+                          size: 22,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Sair do sistema',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textDark,
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              'Encerramento de sessão',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!_tentouSair)
+                        IconButton(
+                          tooltip: 'Fechar',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(
+                            Icons.close,
+                            size: 20,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: AppColors.border),
+
+                // Conteúdo: confirmação, processamento ou falha.
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _encerrando
+                            ? 'Encerrando sua sessão...'
+                            : _erro != null
+                                ? 'Não foi possível concluir a saída'
+                                : 'Deseja realmente sair da sua conta?',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textDark,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _encerrando
+                            ? 'Aguarde a exclusão da sessão armazenada.'
+                            : _erro ??
+                                'Você precisará informar seu e-mail e senha novamente para acessar o sistema.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: _erro != null
+                              ? AppColors.danger
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                      if (_encerrando) ...[
+                        const SizedBox(height: 18),
+                        const LinearProgressIndicator(
+                          color: AppColors.primary,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: AppColors.border),
+
+                // Rodapé com ações alinhadas à direita.
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      if (!_tentouSair)
+                        OutlinedButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.textMuted,
+                            side: const BorderSide(color: AppColors.border),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'Cancelar',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ElevatedButton.icon(
+                        onPressed: _encerrando ? null : _sair,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.danger,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        icon: _encerrando
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.textMuted,
+                                ),
+                              )
+                            : Icon(
+                                _erro != null ? Icons.refresh : Icons.logout,
+                                size: 16,
+                              ),
+                        label: Text(
+                          _encerrando
+                              ? 'Saindo...'
+                              : _erro != null
+                                  ? 'Tentar novamente'
+                                  : 'Sair',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
