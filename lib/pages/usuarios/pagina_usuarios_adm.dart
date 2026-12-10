@@ -1923,19 +1923,7 @@ class _PaginaUsuariosAdmState
                 totalPaginas - 1, temProxima),
             ],
           ),
-          if (totalPaginas > 1) ...[
-            const SizedBox(height: 4),
-            Center(
-              child: TextButton.icon(
-                onPressed: habilitado
-                    ? () => _irParaPagina(paginaAtual, totalPaginas)
-                    : null,
-                icon: const Icon(Icons.find_in_page_outlined, size: 17),
-                label: Text('Ir para página (1–$totalPaginas)',
-                  textAlign: TextAlign.center),
-              ),
-            ),
-          ],
+
         ],
       ),
     );

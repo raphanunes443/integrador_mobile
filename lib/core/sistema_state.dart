@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'api_service.dart';
@@ -14,7 +12,8 @@ class SistemaState extends ChangeNotifier {
   int _versaoSessao = 0;
   bool _autenticando = false;
 
-  Timer? _timerSessao;
+  bool encerrandoSessao = false;
+  String? erroEncerramentoSessao;
 
   // ==========================================================
   // SESSÃO DO USUÁRIO
@@ -147,11 +146,11 @@ class SistemaState extends ChangeNotifier {
     return padrao;
   }
 
-  void _tratarErro(
+  Future<void> _tratarErro(
     Object erro,
     int versao, {
     String padrao = 'Não foi possível concluir a operação.',
-  }) {
+  }) async {
     // Ignora respostas pertencentes a sessões anteriores.
 
     if (_versaoSessao != versao) {
@@ -159,8 +158,8 @@ class SistemaState extends ChangeNotifier {
     }
 
     if (erro is ApiException && erro.sessaoExpirada) {
-      _encerrarSessao(
-        'Sua sessão expirou. Realize o login novamente.',
+      await _encerrarSessao(
+        erro.mensagem,
         ok: false,
       );
 
@@ -173,29 +172,6 @@ class SistemaState extends ChangeNotifier {
         padrao: padrao,
       ),
       ok: false,
-    );
-  }
-
-  // ==========================================================
-  // CONTROLE DE EXPIRAÇÃO
-  // ==========================================================
-
-  void _iniciarControleSessao() {
-    _timerSessao?.cancel();
-
-    final versao = _versaoSessao;
-    final restante = ApiService.tempoRestante;
-
-    _timerSessao = Timer(
-      restante,
-      () {
-        if (logado && _versaoSessao == versao) {
-          _encerrarSessao(
-            'Sua sessão expirou. Realize o login novamente.',
-            ok: false,
-          );
-        }
-      },
     );
   }
 
@@ -256,30 +232,25 @@ class SistemaState extends ChangeNotifier {
   }
 
   // ==========================================================
-  // LOGIN
+  // LOGIN E RESTAURAÇÃO DA SESSÃO
   // ==========================================================
 
-  Future<String?> login(
-    String email,
-    String senha,
-  ) async {
+  Future<String?> login(String email, String senha) async {
     if (email.trim().isEmpty || senha.isEmpty) {
       return 'Preencha todos os campos.';
     }
-
-    if (_autenticando) {
-      return 'Aguarde a autenticação.';
+    if (_autenticando || encerrandoSessao) {
+      return 'Aguarde a operação de autenticação.';
+    }
+    if (erroEncerramentoSessao != null) {
+      return erroEncerramentoSessao;
     }
 
-    // A limitação de tentativas é realizada no servidor.
-
+    // ApiService.login substitui a sessão anterior com segurança.
     _limparSessao();
-
     final versao = _versaoSessao;
-
     _autenticando = true;
     carregando = true;
-
     notifyListeners();
 
     try {
@@ -287,69 +258,114 @@ class SistemaState extends ChangeNotifier {
         email: email.trim(),
         senha: senha,
       );
-
       if (_versaoSessao != versao) {
         return 'Autenticação cancelada.';
       }
 
-      final usuario = _converterMapa(
-        resposta['usuario'],
-      );
-
-      final cliente = _converterMapa(
-        resposta['cliente'],
-      );
-
-      _atualizarUsuario(usuario);
-      _atualizarCliente(cliente);
-
+      _atualizarUsuario(_converterMapa(resposta['usuario']));
+      _atualizarCliente(_converterMapa(resposta['cliente']));
       tentativasLogin = 0;
-
       logado = true;
       carregando = false;
 
-      _iniciarControleSessao();
-
-      // Carrega os dados iniciais pela siga-api.
-
       final carregou = await _carregarDadosInterno();
-
       if (_versaoSessao != versao) {
         return 'Sua sessão foi encerrada.';
       }
-
-      if (!carregou || !ApiService.possuiSessao) {
-        _limparSessao();
-
-        notifyListeners();
-
-        return 'Não foi possível carregar os dados '
-            'do sistema. Tente novamente.';
+      if (!ApiService.possuiSessao) {
+        await _encerrarSessao(
+          'Sessão indisponível. Realize o login novamente.',
+          ok: false,
+        );
+        return 'Sua sessão foi encerrada.';
       }
-
-      notifyListeners();
-
+      if (!carregou) {
+        // A autenticação foi confirmada. Não apagar o Refresh Token
+        // por uma falha temporária no carregamento das listagens.
+        setFlash(
+          'Sessão iniciada. Não foi possível carregar os dados. '
+          'Atualize o sistema para tentar novamente.',
+          ok: false,
+        );
+      }
       return null;
     } catch (erro) {
       if (_versaoSessao != versao) {
         return 'Autenticação cancelada.';
       }
-
       final mensagem = _mensagemErro(
         erro,
         padrao: 'Erro ao realizar o login.',
       );
-
       _limparSessao();
-
       notifyListeners();
-
       return mensagem;
     } finally {
       if (_versaoSessao == versao) {
         _autenticando = false;
         carregando = false;
+        notifyListeners();
+      }
+    }
+  }
 
+  // Retorna null quando a inicialização terminou (com ou sem sessão).
+  // Retorna uma mensagem em falhas transitórias, para a tela inicial
+  // oferecer nova tentativa sem apagar as credenciais armazenadas.
+  Future<String?> restaurarSessao() async {
+    if (_autenticando || encerrandoSessao) {
+      return 'Aguarde a operação de autenticação.';
+    }
+    if (erroEncerramentoSessao != null) {
+      return erroEncerramentoSessao;
+    }
+    if (logado && ApiService.possuiSessao) return null;
+
+    _limparSessao();
+    final versao = _versaoSessao;
+    _autenticando = true;
+    carregando = true;
+    notifyListeners();
+
+    try {
+      final resposta = await ApiService.restaurarSessao();
+      if (_versaoSessao != versao) return null;
+      if (resposta == null) return null;
+
+      _atualizarUsuario(_converterMapa(resposta['usuario']));
+      _atualizarCliente(_converterMapa(resposta['cliente']));
+      logado = true;
+      carregando = false;
+
+      final carregou = await _carregarDadosInterno();
+      if (_versaoSessao != versao) return erroEncerramentoSessao;
+      if (!carregou) {
+        final mensagem = erroUnidades ??
+            'Não foi possível carregar os dados. Tente novamente.';
+        // Não mostrar o painel antes de recuperar os dados autorizados.
+        // Limpa apenas o estado visual; mantém a sessão no ApiService.
+        _limparSessao();
+        notifyListeners();
+        return mensagem;
+      }
+      return null;
+    } catch (erro) {
+      if (_versaoSessao != versao) return erroEncerramentoSessao;
+      if (erro is ApiException && erro.sessaoExpirada) {
+        await _encerrarSessao(erro.mensagem, ok: false);
+        return erroEncerramentoSessao;
+      }
+      final mensagem = _mensagemErro(
+        erro,
+        padrao: 'Não foi possível restaurar a sessão. Tente novamente.',
+      );
+      _limparSessao();
+      notifyListeners();
+      return mensagem;
+    } finally {
+      if (_versaoSessao == versao) {
+        _autenticando = false;
+        carregando = false;
         notifyListeners();
       }
     }
@@ -370,7 +386,7 @@ class SistemaState extends ChangeNotifier {
     }
 
     if (!ApiService.possuiSessao) {
-      _encerrarSessao(
+      await _encerrarSessao(
         'Sua sessão expirou. Realize o login novamente.',
         ok: false,
       );
@@ -418,7 +434,7 @@ class SistemaState extends ChangeNotifier {
               'Tente atualizar.',
         );
 
-        _tratarErro(
+        await _tratarErro(
           erro,
           versao,
           padrao: erroUnidades!,
@@ -449,7 +465,7 @@ class SistemaState extends ChangeNotifier {
     }
 
     if (!ApiService.possuiSessao) {
-      _encerrarSessao(
+      await _encerrarSessao(
         'Sua sessão expirou. Realize o login novamente.',
         ok: false,
       );
@@ -515,7 +531,7 @@ class SistemaState extends ChangeNotifier {
       if (usuario['id_usuario'] != idUsuario ||
           usuario['id_cliente'] != idCliente ||
           cliente['id_cliente'] != idCliente) {
-        _encerrarSessao(
+        await _encerrarSessao(
           'Os dados da sessão foram alterados. '
           'Realize o login novamente.',
           ok: false,
@@ -577,7 +593,7 @@ class SistemaState extends ChangeNotifier {
           padrao: 'Não foi possível carregar os dados.',
         );
 
-        _tratarErro(
+        await _tratarErro(
           erro,
           versao,
           padrao: erroUnidades!,
@@ -622,13 +638,10 @@ class SistemaState extends ChangeNotifier {
   // LIMPAR DADOS DA SESSÃO
   // ==========================================================
 
+  // Limpa somente os dados de interface. A exclusão persistente
+  // pertence ao ApiService e é aguardada no encerramento.
   void _limparSessao() {
     _versaoSessao++;
-
-    _timerSessao?.cancel();
-    _timerSessao = null;
-
-    ApiService.logout();
 
     _autenticando = false;
 
@@ -666,24 +679,48 @@ class SistemaState extends ChangeNotifier {
     flashOk = true;
   }
 
-  void _encerrarSessao(
+  Future<void> _encerrarSessao(
     String mensagem, {
     bool ok = true,
-  }) {
-    _limparSessao();
+  }) async {
+    if (encerrandoSessao) return;
 
-    setFlash(
-      mensagem,
-      ok: ok,
-    );
+    // Bloqueia a interface e invalida as respostas em andamento
+    // antes de iniciar a exclusão assíncrona do armazenamento.
+    _limparSessao();
+    encerrandoSessao = true;
+    erroEncerramentoSessao = null;
+    final versao = _versaoSessao;
+    final exclusao = ApiService.logout();
+    notifyListeners();
+
+    try {
+      await exclusao;
+      if (_versaoSessao != versao) return;
+      flashMsg = mensagem;
+      flashOk = ok;
+    } catch (erro) {
+      if (_versaoSessao != versao) return;
+      erroEncerramentoSessao = _mensagemErro(
+        erro,
+        padrao: 'Não foi possível remover a sessão armazenada. Tente sair novamente.',
+      );
+      flashMsg = erroEncerramentoSessao;
+      flashOk = false;
+    } finally {
+      if (_versaoSessao == versao) {
+        encerrandoSessao = false;
+        notifyListeners();
+      }
+    }
   }
 
   // ==========================================================
   // LOGOUT
   // ==========================================================
 
-  void logout() {
-    _encerrarSessao(
+  Future<void> logout() {
+    return _encerrarSessao(
       'Você saiu do sistema com sucesso.',
     );
   }
@@ -778,7 +815,7 @@ class SistemaState extends ChangeNotifier {
     }
 
     if (!ApiService.possuiSessao) {
-      _encerrarSessao(
+      await _encerrarSessao(
         'Sua sessão expirou. Realize o login novamente.',
         ok: false,
       );
@@ -808,7 +845,7 @@ class SistemaState extends ChangeNotifier {
         return false;
       }
     } catch (erro) {
-      _tratarErro(
+      await _tratarErro(
         erro,
         versao,
         padrao: mensagemErro,
@@ -1392,7 +1429,7 @@ class SistemaState extends ChangeNotifier {
     }
 
     if (!ApiService.possuiSessao) {
-      _encerrarSessao(
+      await _encerrarSessao(
         'Sua sessão expirou. Realize o login novamente.',
         ok: false,
       );
@@ -1555,7 +1592,7 @@ class SistemaState extends ChangeNotifier {
           }
 
           if (erro is ApiException && erro.sessaoExpirada) {
-            _encerrarSessao(
+            await _encerrarSessao(
               'Cadastro realizado, mas a sessão expirou. '
               'Realize o login novamente.',
               ok: false,
@@ -1602,7 +1639,7 @@ class SistemaState extends ChangeNotifier {
         'listagem_atualizada': listagemAtualizada,
       };
     } catch (erro) {
-      _tratarErro(
+      await _tratarErro(
         erro,
         versao,
         padrao: 'Não foi possível confirmar o cadastro do usuário. '
@@ -1678,7 +1715,7 @@ class SistemaState extends ChangeNotifier {
     String nova,
   ) async {
     if (!possuiSessao) {
-      _encerrarSessao(
+      await _encerrarSessao(
         'Sua sessão expirou. Realize o login novamente.',
         ok: false,
       );
@@ -1726,7 +1763,7 @@ class SistemaState extends ChangeNotifier {
         return null;
       }
 
-      _encerrarSessao(
+      await _encerrarSessao(
         'Senha alterada com sucesso. '
         'Realize o login novamente.',
       );
@@ -1742,9 +1779,10 @@ class SistemaState extends ChangeNotifier {
         padrao: 'Não foi possível alterar a senha.',
       );
 
-      if (erro is ApiException && erro.sessaoExpirada) {
-        _encerrarSessao(
-          'Sua sessão expirou. Realize o login novamente.',
+      if (!ApiService.possuiSessao ||
+          (erro is ApiException && erro.sessaoExpirada)) {
+        await _encerrarSessao(
+          mensagem,
           ok: false,
         );
       }
@@ -1767,9 +1805,8 @@ class SistemaState extends ChangeNotifier {
   void dispose() {
     _versaoSessao++;
 
-    _timerSessao?.cancel();
-
-    ApiService.logout();
+    // Descartar o estado não significa sair da conta.
+    ApiService.liberarMemoria();
 
     super.dispose();
   }
