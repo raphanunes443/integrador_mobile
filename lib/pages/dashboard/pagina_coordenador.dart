@@ -80,7 +80,7 @@ class _PaginaCoordenadorState extends State<PaginaCoordenador> {
                     ),
                   ),
               ],
-            ),
+            ),q
           ),
           if (atrasadas.isNotEmpty)
             CardPainel(
