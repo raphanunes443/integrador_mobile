@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/sistema_state.dart';
+import '../../widgets/app_modal.dart';
 import '../../widgets/card_painel.dart';
 import '../../widgets/shell_layout.dart';
 
@@ -19,34 +20,64 @@ class _PaginaSalasState extends State<PaginaSalas> {
     final andarCtrl = TextEditingController(text: '1');
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Cadastrar Sala'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: numCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Número da Sala')),
-              TextField(controller: tipoCtrl, decoration: const InputDecoration(labelText: 'Tipo')),
-              TextField(controller: capCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Capacidade')),
-              TextField(controller: andarCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Andar')),
-            ],
-          ),
+      builder: (ctx) => AppModal(
+        title: 'Cadastrar Sala',
+        icon: Icons.add_circle_outline,
+        maxWidth: 520,
+        onClose: () => Navigator.pop(ctx),
+        secondaryAction: AppModalButton.secondary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(ctx),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-          ElevatedButton(
-            onPressed: () async {
-              final num = int.tryParse(numCtrl.text);
-              final cap = int.tryParse(capCtrl.text);
-              final andar = int.tryParse(andarCtrl.text) ?? 1;
-              if (num == null || cap == null) return;
-              final ok = await state.criarSala(numero: num, tipo: tipoCtrl.text.trim().isEmpty ? 'Sala Aula' : tipoCtrl.text.trim(), capacidade: cap, andar: andar);
-              if (context.mounted) Navigator.pop(context);
-              if (ok && mounted) setState(() {});
-            },
-            child: const Text('Salvar'),
-          ),
-        ],
+        primaryAction: AppModalButton.primary(
+          label: 'Cadastrar Sala',
+          icon: Icons.save_outlined,
+          onPressed: () async {
+            final num = int.tryParse(numCtrl.text);
+            final cap = int.tryParse(capCtrl.text);
+            final andar = int.tryParse(andarCtrl.text) ?? 1;
+            if (num == null || cap == null) return;
+            final ok = await state.criarSala(
+              numero: num,
+              tipo: tipoCtrl.text.trim().isEmpty ? 'Sala Aula' : tipoCtrl.text.trim(),
+              capacidade: cap,
+              andar: andar,
+            );
+            if (ctx.mounted) Navigator.pop(ctx);
+            if (ok && mounted) setState(() {});
+          },
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Row(children: [
+              Icon(Icons.meeting_room_outlined, size: 18, color: AppColors.primary),
+              SizedBox(width: 8),
+              Text('Dados da sala', style: TextStyle(fontSize: 14,
+                fontWeight: FontWeight.w700, color: AppColors.textDark)),
+            ]),
+            const SizedBox(height: 10),
+            AppModalPanel(
+              child: Column(children: [
+                TextField(controller: numCtrl, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Número da sala',
+                    prefixIcon: Icon(Icons.numbers))),
+                const SizedBox(height: 12),
+                TextField(controller: tipoCtrl,
+                  decoration: const InputDecoration(labelText: 'Tipo',
+                    prefixIcon: Icon(Icons.category_outlined))),
+                const SizedBox(height: 12),
+                TextField(controller: capCtrl, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Capacidade',
+                    prefixIcon: Icon(Icons.people_outline))),
+                const SizedBox(height: 12),
+                TextField(controller: andarCtrl, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Andar',
+                    prefixIcon: Icon(Icons.layers_outlined))),
+              ]),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -80,13 +111,36 @@ class _PaginaSalasState extends State<PaginaSalas> {
                         onPressed: () async {
                           final confirm = await showDialog<bool>(
                             context: context,
-                            builder: (_) => AlertDialog(
-                              title: const Text('Excluir sala?'),
-                              content: Text('Deseja excluir a sala ${s['numero_sala']}?'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
-                                ElevatedButton(onPressed: () => Navigator.pop(context, true), child: const Text('Excluir')),
-                              ],
+                            builder: (ctx) => AppModal(
+                              title: 'Excluir Sala',
+                              icon: Icons.delete_outline,
+                              maxWidth: 440,
+                              onClose: () => Navigator.pop(ctx, false),
+                              secondaryAction: AppModalButton.secondary(
+                                label: 'Cancelar',
+                                onPressed: () => Navigator.pop(ctx, false),
+                              ),
+                              primaryAction: AppModalButton.primary(
+                                label: 'Excluir Sala',
+                                icon: Icons.delete_outline,
+                                color: AppColors.danger,
+                                onPressed: () => Navigator.pop(ctx, true),
+                              ),
+                              child: Column(children: [
+                                const CircleAvatar(radius: 30,
+                                  backgroundColor: AppColors.dangerBg,
+                                  child: Icon(Icons.delete_outline, size: 32,
+                                    color: AppColors.danger)),
+                                const SizedBox(height: 14),
+                                const Text('Excluir esta sala?', textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                                    color: AppColors.textDark)),
+                                const SizedBox(height: 12),
+                                AppModalNotice(
+                                  text: 'A sala ${s['numero_sala']} será removida do sistema.',
+                                  color: AppColors.danger,
+                                ),
+                              ]),
                             ),
                           );
                           if (confirm == true) { await state.deletarSala(s['id_sala'] as int); if (mounted) setState(() {}); }

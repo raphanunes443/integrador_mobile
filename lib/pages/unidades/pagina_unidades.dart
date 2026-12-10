@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/sistema_state.dart';
+import '../../widgets/app_modal.dart';
 import '../../widgets/card_painel.dart';
 import '../../widgets/shell_layout.dart';
 
@@ -145,74 +146,43 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     try {
       final confirmar = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Colors.white,
-
-          insetPadding: const EdgeInsets.all(16),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-
-          title: Text(
-            ativo
-                ? 'Inativar Unidade'
-                : 'Ativar Unidade',
-
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textDark,
-            ),
-          ),
-
-          content: Text(
-            'Tem certeza que deseja '
-            '${ativo ? 'inativar' : 'ativar'} '
-            'a unidade "${unidade['nome_unidade']}"?',
-
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: AppColors.textBody,
-            ),
-          ),
-
-          actions: [
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, false),
-
-              child: const Text(
-                'Cancelar',
-                style: TextStyle(fontSize: 13),
-              ),
-            ),
-
-            ElevatedButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, true),
-
-              style: ElevatedButton.styleFrom(
-                backgroundColor: ativo
-                    ? AppColors.danger
-                    : AppColors.success,
-
-                foregroundColor: Colors.white,
-
-                minimumSize: const Size(0, 48),
-              ),
-
-              child: Text(
-                ativo ? 'Inativar' : 'Ativar',
-
-                style: const TextStyle(
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
+        builder: (ctx) {
+          final color = ativo ? AppColors.danger : AppColors.success;
+          final icon = ativo ? Icons.block : Icons.check_circle_outline;
+          return AppModal(
+            title: ativo ? 'Inativar Unidade' : 'Ativar Unidade',
+            icon: Icons.business_outlined,
+            maxWidth: 460,
+            onClose: () => Navigator.pop(ctx, false),
+            secondaryAction: AppModalButton.secondary(
+              label: 'Cancelar', onPressed: () => Navigator.pop(ctx, false)),
+            primaryAction: AppModalButton.primary(
+              label: ativo ? 'Inativar Unidade' : 'Ativar Unidade',
+              icon: icon, color: color,
+              onPressed: () => Navigator.pop(ctx, true)),
+            child: Column(children: [
+              CircleAvatar(radius: 30,
+                backgroundColor: color.withValues(alpha: 0.10),
+                child: Icon(icon, size: 32, color: color)),
+              const SizedBox(height: 14),
+              Text(ativo ? 'Inativar esta unidade?' : 'Ativar esta unidade?',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                  color: AppColors.textDark)),
+              const SizedBox(height: 8),
+              Text((unidade['nome_unidade'] ?? 'Unidade').toString(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
+                  color: AppColors.textDark)),
+              const SizedBox(height: 12),
+              AppModalNotice(
+                text: ativo
+                    ? 'A unidade ficará indisponível para novas operações.'
+                    : 'A unidade voltará a ficar disponível no sistema.',
+                color: color),
+            ]),
+          );
+        },
       );
 
       if (confirmar == true && mounted) {
@@ -409,108 +379,72 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
               : 'Inativo',
     };
 
+    final entries = campos.entries.toList();
+    final ativa = unidade['status_unidade'] == 'ativo';
+
     showDialog<void>(
       context: context,
-
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-
-        insetPadding: const EdgeInsets.all(16),
-
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
-
-        title: const Row(
-          children: [
-            Icon(
-              Icons.business_outlined,
-              size: 22,
-              color: AppColors.primary,
-            ),
-
+      builder: (ctx) => AppModal(
+        title: 'Detalhes da Unidade',
+        icon: Icons.business_outlined,
+        maxWidth: 560,
+        onClose: () => Navigator.pop(ctx),
+        secondaryAction: AppModalButton.secondary(
+          label: 'Fechar', onPressed: () => Navigator.pop(ctx)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            CircleAvatar(radius: 30,
+              backgroundColor: AppColors.primary.withValues(alpha: 0.10),
+              child: const Icon(Icons.business_outlined, size: 30,
+                color: AppColors.primary)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text((unidade['nome_unidade'] ?? 'Unidade').toString(),
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
+                  color: AppColors.textDark)),
+              const SizedBox(height: 4),
+              Text('${unidade['cidade_unidade'] ?? 'Cidade não informada'} - '
+                '${unidade['estado_unidade'] ?? 'UF'}',
+                style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: ativa ? AppColors.successBg : AppColors.dangerBg,
+                  borderRadius: BorderRadius.circular(20)),
+                child: Text(ativa ? 'Ativa' : 'Inativa',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
+                    color: ativa ? AppColors.successText : AppColors.dangerText))),
+            ])),
+          ]),
+          const SizedBox(height: 16),
+          const Divider(color: AppColors.border, height: 1),
+          const SizedBox(height: 16),
+          const Row(children: [
+            Icon(Icons.info_outline, size: 18, color: AppColors.primary),
             SizedBox(width: 8),
-
-            Expanded(
-              child: Text(
-                'Detalhes da Unidade',
-
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textDark,
-                ),
-              ),
-            ),
-          ],
-        ),
-
-        content: SizedBox(
-          width: 400,
-
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-
-              crossAxisAlignment:
-                  CrossAxisAlignment.stretch,
-
-              children: campos.entries.map((campo) {
-                final valor =
-                    (campo.value ?? '').toString();
-
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    bottom: 12,
-                  ),
-
-                  child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
-
-                    children: [
-                      Text(
-                        campo.key,
-
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-
-                      const SizedBox(height: 4),
-
-                      SelectableText(
-                        valor.isEmpty ? '—' : valor,
-
-                        style: const TextStyle(
-                          fontSize: 13,
-                          height: 1.4,
-                          color: AppColors.textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-
-            child: const Text(
-              'Fechar',
-
-              style: TextStyle(
-                fontSize: 13,
-              ),
-            ),
-          ),
-        ],
+            Text('Informações da unidade', style: TextStyle(fontSize: 14,
+              fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          ]),
+          const SizedBox(height: 10),
+          AppModalPanel(child: Column(children: [
+            for (var index = 0; index < entries.length; index++) ...[
+              Align(alignment: Alignment.centerLeft,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(entries[index].key, style: const TextStyle(fontSize: 11,
+                    fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    (entries[index].value ?? '').toString().trim().isEmpty
+                        ? '—' : entries[index].value.toString(),
+                    style: const TextStyle(fontSize: 13, height: 1.4,
+                      color: AppColors.textDark)),
+                ])),
+              if (index < entries.length - 1)
+                const Divider(height: 22, color: AppColors.border),
+            ],
+          ])),
+        ]),
       ),
     );
   }
@@ -2295,76 +2229,22 @@ class _FormularioUnidadeState
     return PopScope(
       canPop: !_salvando,
 
-      child: AlertDialog(
-        backgroundColor: Colors.white,
-
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+      child: AppModal(
+        title: _editando ? 'Editar Unidade' : 'Cadastrar Unidade',
+        icon: _editando ? Icons.edit_outlined : Icons.add_circle_outline,
+        maxWidth: 620,
+        onClose: _salvando ? () {} : () => Navigator.pop(context),
+        secondaryAction: AppModalButton.secondary(
+          label: 'Cancelar',
+          onPressed: _salvando ? null : () => Navigator.pop(context),
         ),
-
-        insetPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 16,
+        primaryAction: AppModalButton.primary(
+          label: _editando ? 'Salvar Alterações' : 'Cadastrar Unidade',
+          icon: _editando ? Icons.save_outlined : Icons.add_circle_outline,
+          onPressed: _salvando ? null : _salvar,
+          loading: _salvando,
         ),
-
-        titlePadding: const EdgeInsets.fromLTRB(
-          16,
-          18,
-          16,
-          8,
-        ),
-
-        contentPadding: const EdgeInsets.fromLTRB(
-          16,
-          10,
-          16,
-          10,
-        ),
-
-        actionsPadding: const EdgeInsets.fromLTRB(
-          12,
-          4,
-          12,
-          12,
-        ),
-
-        title: Row(
-          children: [
-            Icon(
-              _editando
-                  ? Icons.edit_outlined
-                  : Icons.add_circle_outline,
-
-              color: AppColors.primary,
-
-              size: 22,
-            ),
-
-            const SizedBox(width: 8),
-
-            Expanded(
-              child: Text(
-                _editando
-                    ? 'Editar Unidade'
-                    : 'Cadastrar Unidade',
-
-                style: const TextStyle(
-                  fontSize: 18,
-
-                  fontWeight: FontWeight.w700,
-
-                  color: AppColors.textDark,
-                ),
-              ),
-            ),
-          ],
-        ),
-
-        content: SizedBox(
-          width: 580,
-
-          child: SingleChildScrollView(
-            child: Form(
+        child: Form(
               key: _form,
 
               child: Column(
@@ -2546,90 +2426,6 @@ class _FormularioUnidadeState
                 ],
               ),
             ),
-          ),
-        ),
-
-        actions: [
-          OutlinedButton(
-            onPressed: _salvando
-                ? null
-                : () => Navigator.pop(context),
-
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.textBody,
-
-              minimumSize: const Size(0, 48),
-
-              side: const BorderSide(
-                color: AppColors.border,
-              ),
-
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-            ),
-
-            child: const Text(
-              'Cancelar',
-
-              style: TextStyle(
-                fontSize: 12,
-              ),
-            ),
-          ),
-
-          ElevatedButton(
-            onPressed:
-                _salvando ? null : _salvar,
-
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-
-              disabledBackgroundColor:
-                  AppColors.primary.withValues(
-                    alpha: 0.65,
-                  ),
-
-              disabledForegroundColor:
-                  Colors.white,
-
-              minimumSize: const Size(0, 48),
-
-              padding: const EdgeInsets.symmetric(
-                horizontal: 15,
-                vertical: 10,
-              ),
-
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(20),
-              ),
-            ),
-
-            child: _salvando
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Text(
-                    _editando
-                        ? 'Salvar Alterações'
-                        : 'Cadastrar Unidade',
-
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-          ),
-        ],
       ),
     );
   }

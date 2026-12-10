@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/sistema_state.dart';
+import '../../widgets/app_modal.dart';
 import '../../widgets/card_painel.dart';
 import '../../widgets/shell_layout.dart';
 
@@ -59,24 +60,42 @@ class PaginaDashboard extends StatelessWidget {
   void _confirmarSaida(BuildContext context) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Sair'),
-        content: const Text('Tem certeza que quer sair do Siga?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              state.logout();
-              onNavegar('/login');
-            },
-            child: const Text('Sair', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
-          ),
-        ],
+      builder: (ctx) => AppModal(
+        title: 'Sair do Siga',
+        icon: Icons.logout,
+        maxWidth: 440,
+        onClose: () => Navigator.pop(ctx),
+        secondaryAction: AppModalButton.secondary(
+          label: 'Cancelar',
+          onPressed: () => Navigator.pop(ctx),
+        ),
+        primaryAction: AppModalButton.primary(
+          label: 'Sair',
+          icon: Icons.logout,
+          color: AppColors.danger,
+          onPressed: () {
+            Navigator.pop(ctx);
+            state.logout();
+            onNavegar('/login');
+          },
+        ),
+        child: const Column(
+          children: [
+            CircleAvatar(
+              radius: 30,
+              backgroundColor: AppColors.dangerBg,
+              child: Icon(Icons.logout, size: 30, color: AppColors.danger),
+            ),
+            SizedBox(height: 14),
+            Text('Tem certeza que deseja sair?', textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                color: AppColors.textDark)),
+            SizedBox(height: 8),
+            Text('Você precisará entrar novamente para acessar o sistema.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.textBody)),
+          ],
+        ),
       ),
     );
   }
