@@ -295,48 +295,18 @@ class _Sidebar extends StatelessWidget {
     );
   }
 
-  /// Pergunta "Tem certeza?" antes de sair do app.
-  void _confirmarSaida(BuildContext context) {
-    showDialog(
+  /// Confirma a saída e aguarda a exclusão da sessão armazenada.
+  Future<void> _confirmarSaida(BuildContext context) async {
+    if (state.encerrandoSessao) return;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AppModal(
-        title: 'Sair do Siga',
-        icon: Icons.logout,
-        maxWidth: 440,
-        onClose: () => Navigator.pop(ctx),
-        secondaryAction: AppModalButton.secondary(
-          label: 'Cancelar',
-          onPressed: () => Navigator.pop(ctx),
-        ),
-        primaryAction: AppModalButton.primary(
-          label: 'Sair',
-          icon: Icons.logout,
-          color: AppColors.danger,
-          onPressed: () {
-            Navigator.pop(ctx);
-            state.logout();
-            onNavegar('/login');
-          },
-        ),
-        child: const Column(
-          children: [
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: AppColors.dangerBg,
-              child: Icon(Icons.logout, size: 30, color: AppColors.danger),
-            ),
-            SizedBox(height: 14),
-            Text('Tem certeza que deseja sair?', textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
-                color: AppColors.textDark)),
-            SizedBox(height: 8),
-            Text('Você precisará entrar novamente para acessar o sistema.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.textBody)),
-          ],
-        ),
-      ),
+      barrierDismissible: false,
+      builder: (_) => const _DialogoSaida(),
     );
+
+    // O main.dart observa state.logado e redireciona para o login.
+    // Não navegar antes da confirmação da exclusão persistente.
   }
 
   Widget _nav(BuildContext context, IconData icon, String label, String rota, {String? badge}) {
@@ -366,6 +336,73 @@ class _Sidebar extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// CONFIRMAÇÃO E ENCERRAMENTO DA SESSÃO
+// ============================================================
+
+class _DialogoSaida extends StatefulWidget {
+  const _DialogoSaida();
+
+  @override
+  State<_DialogoSaida> createState() => _DialogoSaidaState();
+}
+
+class _DialogoSaidaState extends State<_DialogoSaida> {
+  bool _encerrando = false;
+  bool _tentouSair = false;
+  String? _erro;
+
+  Future<void> _sair() async {
+    if (_encerrando || state.encerrandoSessao) return;
+
+    setState(() {
+      _encerrando = true;
+      _tentouSair = true;
+      _erro = null;
+    });
+
+    try {
+      await state.logout();
+
+      if (!mounted) return;
+
+      // SistemaState registra falhas de exclusão em vez de
+      // necessariamente lançar uma exceção.
+      final erro = state.erroEncerramentoSessao;
+      if (erro != null || state.logado || state.encerrandoSessao) {
+        setState(() {
+          _encerrando = false;
+          _erro = erro ??
+              'Não foi possível confirmar a saída. Tente novamente.';
+        });
+        return;
+      }
+
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _encerrando = false;
+        _erro = 'Não foi possível encerrar a sessão. Tente novamente.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_tentouSair,
+      child: AppLogoutModal(
+        closing: _encerrando,
+        attempted: _tentouSair,
+        error: _erro,
+        onClose: () => Navigator.of(context).pop(),
+        onLogout: _sair,
       ),
     );
   }

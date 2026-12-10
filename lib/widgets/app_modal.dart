@@ -301,3 +301,96 @@ class AppModalPanel extends StatelessWidget {
     );
   }
 }
+
+/// Confirmação de saída no mesmo padrão dos demais modais, mantendo os
+/// estados de processamento e erro controlados pelo fluxo de autenticação.
+class AppLogoutModal extends StatelessWidget {
+  final bool closing;
+  final bool attempted;
+  final String? error;
+  final VoidCallback onClose;
+  final VoidCallback onLogout;
+
+  const AppLogoutModal({
+    super.key,
+    required this.closing,
+    required this.attempted,
+    required this.error,
+    required this.onClose,
+    required this.onLogout,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppModal(
+      title: 'Sair do Siga',
+      icon: Icons.logout,
+      maxWidth: 440,
+      onClose: attempted ? () {} : onClose,
+      secondaryAction: attempted
+          ? null
+          : AppModalButton.secondary(
+              label: 'Cancelar',
+              onPressed: onClose,
+            ),
+      primaryAction: AppModalButton.primary(
+        label: closing
+            ? 'Saindo...'
+            : error != null
+                ? 'Tentar novamente'
+                : 'Sair',
+        icon: error != null ? Icons.refresh : Icons.logout,
+        color: AppColors.danger,
+        loading: closing,
+        onPressed: closing ? null : onLogout,
+      ),
+      child: Column(
+        children: [
+          CircleAvatar(
+            radius: 30,
+            backgroundColor: AppColors.danger.withValues(alpha: 0.10),
+            child: const Icon(Icons.logout, size: 30, color: AppColors.danger),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            closing
+                ? 'Encerrando sua sessão...'
+                : error != null
+                    ? 'Não foi possível concluir a saída'
+                    : 'Tem certeza que deseja sair?',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            closing
+                ? 'Aguarde a exclusão segura da sessão armazenada.'
+                : error ??
+                    'Você precisará informar seu e-mail e senha novamente para acessar o sistema.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.45,
+              color: error != null ? AppColors.dangerText : AppColors.textBody,
+            ),
+          ),
+          if (closing) ...[
+            const SizedBox(height: 18),
+            const LinearProgressIndicator(color: AppColors.primary),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 14),
+            AppModalNotice(
+              text: error!,
+              color: AppColors.danger,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
