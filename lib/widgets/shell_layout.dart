@@ -32,22 +32,10 @@ class ShellLayout extends StatelessWidget {
         !estiloDashboard && (acoesHeader?.isNotEmpty ?? false);
 
     Widget linhaDeAcoes() {
-      final seletor = Container(
-  padding: const EdgeInsets.symmetric(horizontal: 12),
-  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(60), border: Border.all(color: AppColors.border)),
-  child: DropdownButtonHideUnderline(
-    child: DropdownButton<int>(
-      value: valorSel,
-      isExpanded: true,
-      icon: const Icon(Icons.swap_horiz, size: 18, color: AppColors.primary),
-      items: unidadesAtivas.map((u) => DropdownMenuItem<int>(
-        value: u['id_unidade'] as int,
-        child: Text(u['nome_unidade'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      )).toList(),
-      onChanged: (v) { if (v != null) state.trocarUnidade(v); },
-    ),
-  ),
-);
+      final seletor = _SeletorUnidade(
+        idSelecionado: valorSel,
+        unidades: unidadesAtivas,
+      );
       final acoes = Wrap(
         alignment: WrapAlignment.end,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -62,7 +50,7 @@ class ShellLayout extends StatelessWidget {
           if (valorSel == null) {
             return Align(alignment: Alignment.centerRight, child: acoes);
           }
-          if (constraints.maxWidth < 260 || escala > 1.4) {
+          if (constraints.maxWidth < 340 || escala > 1.4) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -146,28 +134,22 @@ class ShellLayout extends StatelessWidget {
                         ],
                       ),
                       if (!usarLinhaDeAcoes)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
                         children: [
-                          if (estiloDashboard) Flexible(child: _PerfilHeader()),
-                          if (estiloDashboard && unidadesAtivas.length > 1) const SizedBox(width: 12),
+                          if (estiloDashboard) _PerfilHeader(),
                           if (valorSel != null && (!estiloDashboard || unidadesAtivas.length > 1))
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(60), border: Border.all(color: AppColors.border)),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<int>(
-                                  value: valorSel,
-                                  icon: const Icon(Icons.swap_horiz, size: 18, color: AppColors.primary),
-                                  items: unidadesAtivas.map((u) => DropdownMenuItem<int>(
-                                    value: u['id_unidade'] as int,
-                                    child: Text(u['nome_unidade'].toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                                  )).toList(),
-                                  onChanged: (v) { if (v != null) state.trocarUnidade(v); },
-                                ),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 320),
+                              child: _SeletorUnidade(
+                                idSelecionado: valorSel,
+                                unidades: unidadesAtivas,
                               ),
                             ),
-                          if (acoesHeader != null) ...[const SizedBox(width: 12), ...acoesHeader!],
+                          if (acoesHeader != null) ...acoesHeader!,
                         ],
                       ),
                     ],
@@ -183,6 +165,325 @@ class ShellLayout extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+// Seletor compartilhado entre os cabeçalhos.
+class _SeletorUnidade extends StatelessWidget {
+  final int? idSelecionado;
+  final List<dynamic> unidades;
+
+  const _SeletorUnidade({
+    required this.idSelecionado,
+    required this.unidades,
+  });
+
+  Future<void> _abrir(BuildContext context) async {
+    final id = await showDialog<int>(
+      context: context,
+      builder: (_) => _DialogoUnidades(
+        unidades: unidades,
+        idSelecionado: idSelecionado,
+      ),
+    );
+
+    if (!context.mounted || id == null || !state.logado ||
+        state.encerrandoSessao || id == state.idUnidadeAtiva) {
+      return;
+    }
+
+    // Revalida a disponibilidade, caso os dados tenham mudado
+    // enquanto o seletor estava aberto.
+    if (!state.unidades.any((u) =>
+        u['id_unidade'] == id && u['status_unidade'] == 'ativo')) {
+      return;
+    }
+    state.trocarUnidade(id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nome = unidades
+        .where((u) => u['id_unidade'] == idSelecionado)
+        .map((u) => u['nome_unidade'].toString())
+        .join();
+    final raio = BorderRadius.circular(8);
+
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: raio,
+        side: const BorderSide(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: idSelecionado == null ? null : () => _abrir(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              const Icon(Icons.business_outlined,
+                  size: 21, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Unidade atual',
+                        style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                    Text(
+                      nome.isEmpty ? 'Selecionar unidade' : nome,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13,
+                          fontWeight: FontWeight.w600, color: AppColors.textDark),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(Icons.keyboard_arrow_down,
+                  size: 19, color: AppColors.primary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogoUnidades extends StatefulWidget {
+  final List<dynamic> unidades;
+  final int? idSelecionado;
+
+  const _DialogoUnidades({
+    required this.unidades,
+    required this.idSelecionado,
+  });
+
+  @override
+  State<_DialogoUnidades> createState() => _DialogoUnidadesState();
+}
+
+class _DialogoUnidadesState extends State<_DialogoUnidades> {
+  final _busca = TextEditingController();
+  final _rolagem = ScrollController();
+  String _termo = '';
+
+  String _normalizar(String texto) {
+    var resultado = texto.toLowerCase().trim();
+    const grupos = <String, String>{
+      'a': 'áàâãä', 'e': 'éèêë', 'i': 'íìîï',
+      'o': 'óòôõö', 'u': 'úùûü', 'c': 'ç',
+    };
+    grupos.forEach((letra, acentos) {
+      for (final acento in acentos.split('')) {
+        resultado = resultado.replaceAll(acento, letra);
+      }
+    });
+    return resultado;
+  }
+
+  void _filtrar(String valor) {
+    setState(() => _termo = _normalizar(valor));
+    if (_rolagem.hasClients) _rolagem.jumpTo(0);
+  }
+
+  @override
+  void dispose() {
+    _busca.dispose();
+    _rolagem.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtradas = widget.unidades.where((u) =>
+        _normalizar(u['nome_unidade'].toString()).contains(_termo)).toList();
+    final atual = widget.unidades
+        .where((u) => u['id_unidade'] == widget.idSelecionado)
+        .map((u) => u['nome_unidade'].toString()).join();
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final altura = MediaQuery.sizeOf(context).height * .65;
+          // Com teclado aberto, respeita também o espaço real disponível.
+          final limite = constraints.maxHeight < altura
+              ? constraints.maxHeight : altura;
+          return SizedBox(
+            width: 420,
+            height: limite,
+            child: Column(
+              children: [
+                Container(
+                  color: AppColors.primary,
+                  padding: const EdgeInsets.only(left: 14, right: 4),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.business_outlined, color: Colors.white),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text('Selecionar unidade',
+                          style: TextStyle(color: Colors.white,
+                            fontSize: 16, fontWeight: FontWeight.w700)),
+                      ),
+                      IconButton(
+                        tooltip: 'Fechar',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _busca,
+                        onChanged: _filtrar,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: 'Buscar unidade...',
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          suffixIcon: _busca.text.isEmpty ? null : IconButton(
+                            tooltip: 'Limpar pesquisa',
+                            onPressed: () {
+                              _busca.clear();
+                              _filtrar('');
+                            },
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: AppColors.bgMain,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('${filtradas.length} de ${widget.unidades.length} unidades',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: AppColors.border),
+                Expanded(
+                  child: filtradas.isEmpty
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Text('Nenhuma unidade encontrada.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.textMuted)),
+                          ),
+                        )
+                      : Scrollbar(
+                          controller: _rolagem,
+                          child: ListView.separated(
+                            controller: _rolagem,
+                            padding: EdgeInsets.zero,
+                            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                            itemCount: filtradas.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1, color: AppColors.border),
+                            itemBuilder: (context, index) {
+                              final u = filtradas[index];
+                              final id = u['id_unidade'] as int;
+                              final selecionada = id == widget.idSelecionado;
+                              return Material(
+                                color: selecionada
+                                    ? const Color(0xFFEDF5FF) : Colors.white,
+                                child: InkWell(
+                                  onTap: () => Navigator.of(context).pop(id),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 9),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 32, height: 32,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFE3EEFC),
+                                            borderRadius: BorderRadius.circular(7),
+                                          ),
+                                          child: const Icon(Icons.business_outlined,
+                                              size: 18, color: AppColors.primary),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(u['nome_unidade'].toString(),
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: selecionada
+                                                  ? FontWeight.w700 : FontWeight.w500,
+                                              color: selecionada
+                                                  ? AppColors.primary : AppColors.textDark,
+                                            )),
+                                        ),
+                                        if (selecionada) ...[
+                                          const SizedBox(width: 8),
+                                          const Icon(Icons.check_circle_outline,
+                                              size: 20, color: Color(0xFF198754)),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                ),
+                // Em telas muito baixas (por exemplo, com teclado),
+                // prioriza a pesquisa e a área rolável.
+                if (limite >= 300) ...[
+                  const Divider(height: 1, color: AppColors.border),
+                  Container(
+                    color: AppColors.bgMain,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.check_circle_outline,
+                            size: 20, color: Color(0xFF198754)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Unidade atual',
+                                  style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                              Text(atual, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13,
+                                    fontWeight: FontWeight.w600, color: AppColors.textDark)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }
