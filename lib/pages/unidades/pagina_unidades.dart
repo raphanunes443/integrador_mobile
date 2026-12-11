@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 import '../../core/app_colors.dart';
 import '../../core/sistema_state.dart';
-import '../../widgets/app_modal.dart';
 import '../../widgets/card_painel.dart';
 import '../../widgets/shell_layout.dart';
 
@@ -15,8 +14,7 @@ class PaginaUnidades extends StatefulWidget {
   });
 
   @override
-  State<PaginaUnidades> createState() =>
-      _PaginaUnidadesState();
+  State<PaginaUnidades> createState() => _PaginaUnidadesState();
 }
 
 class _PaginaUnidadesState extends State<PaginaUnidades> {
@@ -36,43 +34,26 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       state.logado &&
       state.tipoUsuario == 'admin_cliente';
 
-  bool get _carregando =>
-      state.carregando || state.carregandoUnidades;
-
-  // ==========================================================
-  // INICIALIZAÇÃO
-  // ==========================================================
-
   @override
   void initState() {
     super.initState();
-
     state.addListener(_estadoAlterado);
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !state.carregando) {
-        _carregarUnidades();
-      }
+      if (mounted && !state.carregando) _carregarUnidades();
     });
   }
 
   void _estadoAlterado() {
-    if (mounted) {
-      setState(() {});
-    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _carregarUnidades() async {
-    if (_ocupado || _carregando) return;
-
+    if (_ocupado || state.carregando || state.carregandoUnidades) return;
     setState(() => _ocupado = true);
-
     try {
       await state.carregarUnidades();
     } finally {
-      if (mounted) {
-        setState(() => _ocupado = false);
-      }
+      if (mounted) setState(() => _ocupado = false);
     }
   }
 
@@ -144,50 +125,12 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     setState(() => _ocupado = true);
 
     try {
-      final confirmar = await showDialog<bool>(
-        context: context,
-        builder: (ctx) {
-          final color = ativo ? AppColors.danger : AppColors.success;
-          final icon = ativo ? Icons.block : Icons.check_circle_outline;
-          return AppModal(
-            title: ativo ? 'Inativar Unidade' : 'Ativar Unidade',
-            icon: Icons.business_outlined,
-            maxWidth: 460,
-            onClose: () => Navigator.pop(ctx, false),
-            secondaryAction: AppModalButton.secondary(
-              label: 'Cancelar', onPressed: () => Navigator.pop(ctx, false)),
-            primaryAction: AppModalButton.primary(
-              label: ativo ? 'Inativar Unidade' : 'Ativar Unidade',
-              icon: icon, color: color,
-              onPressed: () => Navigator.pop(ctx, true)),
-            child: Column(children: [
-              CircleAvatar(radius: 30,
-                backgroundColor: color.withValues(alpha: 0.10),
-                child: Icon(icon, size: 32, color: color)),
-              const SizedBox(height: 14),
-              Text(ativo ? 'Inativar esta unidade?' : 'Ativar esta unidade?',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
-                  color: AppColors.textDark)),
-              const SizedBox(height: 8),
-              Text((unidade['nome_unidade'] ?? 'Unidade').toString(),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
-                  color: AppColors.textDark)),
-              const SizedBox(height: 12),
-              AppModalNotice(
-                text: ativo
-                    ? 'A unidade ficará indisponível para novas operações.'
-                    : 'A unidade voltará a ficar disponível no sistema.',
-                color: color),
-            ]),
-          );
-        },
-      );
+      final confirmar = await _confirmarStatusUnidade(unidade, ativo);
 
       if (confirmar == true && mounted) {
         await state.toggleUnidade(unidade);
       }
+
     } catch (_) {
       if (mounted) {
         state.setFlash(
@@ -195,6 +138,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           ok: false,
         );
       }
+
     } finally {
       if (mounted) {
         setState(() => _ocupado = false);
@@ -203,294 +147,53 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   }
 
   // ==========================================================
-  // INDICADOR DE STATUS COMPACTO
+  // INDICADOR DE STATUS
   // ==========================================================
 
-  Widget _status(
-    bool ativo, {
-    bool compacto = false,
-  }) {
+  Widget _status(bool ativo) {
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compacto ? 6 : 10,
-        vertical: compacto ? 5 : 6,
-      ),
-
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
       decoration: BoxDecoration(
-        color: ativo
-            ? AppColors.successBg
-            : AppColors.dangerBg,
-
+        color: ativo ? AppColors.successBg : const Color(0xFFFFF3CD),
         borderRadius: BorderRadius.circular(20),
       ),
-
       child: Text(
         ativo ? 'Ativo' : 'Inativo',
-
         textAlign: TextAlign.center,
-
+        softWrap: true,
         style: TextStyle(
-          fontSize: compacto ? 11 : 12,
-
+          fontSize: 11,
           fontWeight: FontWeight.w600,
-
-          color: ativo
-              ? AppColors.successText
-              : AppColors.dangerText,
+          color: ativo ? AppColors.successText : const Color(0xFF856404),
         ),
       ),
     );
   }
 
   // ==========================================================
-  // MENU DE AÇÕES
+  // BOTÕES DE AÇÃO
   // ==========================================================
-
-  Widget _menuAcoes(
-    Map<String, dynamic> unidade,
-  ) {
-    final ativo =
-        unidade['status_unidade'] == 'ativo';
-
-    return PopupMenuButton<String>(
-      tooltip: 'Opções da unidade',
-
-      enabled: !_ocupado,
-
-      icon: const Icon(
-        Icons.more_vert,
-        size: 20,
-        color: AppColors.primary,
-      ),
-
-      onSelected: (opcao) {
-        switch (opcao) {
-          case 'detalhes':
-            _verDetalhes(unidade);
-            break;
-
-          case 'editar':
-            _editar(unidade);
-            break;
-
-          case 'status':
-            _alternar(unidade);
-            break;
-        }
-      },
-
-      itemBuilder: (_) => [
-        const PopupMenuItem<String>(
-          value: 'detalhes',
-
-          child: Row(
-            children: [
-              Icon(
-                Icons.info_outline,
-                size: 18,
-                color: AppColors.primary,
-              ),
-
-              SizedBox(width: 10),
-
-              Text(
-                'Ver detalhes',
-                style: TextStyle(fontSize: 13),
-              ),
-            ],
-          ),
-        ),
-
-        if (_admin)
-          const PopupMenuItem<String>(
-            value: 'editar',
-
-            child: Row(
-              children: [
-                Icon(
-                  Icons.edit_outlined,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
-
-                SizedBox(width: 10),
-
-                Text(
-                  'Editar',
-                  style: TextStyle(fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-
-        if (_admin)
-          PopupMenuItem<String>(
-            value: 'status',
-
-            child: Row(
-              children: [
-                Icon(
-                  ativo
-                      ? Icons.block
-                      : Icons.check_circle_outline,
-
-                  size: 18,
-
-                  color: ativo
-                      ? AppColors.danger
-                      : AppColors.success,
-                ),
-
-                const SizedBox(width: 10),
-
-                Text(
-                  ativo ? 'Inativar' : 'Ativar',
-
-                  style: const TextStyle(
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  // ==========================================================
-  // VISUALIZAR DETALHES DA UNIDADE
-  // ==========================================================
-
-  void _verDetalhes(
-    Map<String, dynamic> unidade,
-  ) {
-    final campos = <String, dynamic>{
-      'Nome': unidade['nome_unidade'],
-      'Cidade': unidade['cidade_unidade'],
-      'UF': unidade['estado_unidade'],
-      'Endereço': unidade['endereco_unidade'],
-      'Telefone': unidade['telefone_unidade'],
-      'E-mail': unidade['email_unidade'],
-      'Fuso horário': unidade['fuso'],
-
-      'Status':
-          unidade['status_unidade'] == 'ativo'
-              ? 'Ativo'
-              : 'Inativo',
-    };
-
-    final entries = campos.entries.toList();
-    final ativa = unidade['status_unidade'] == 'ativo';
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AppModal(
-        title: 'Detalhes da Unidade',
-        icon: Icons.business_outlined,
-        maxWidth: 560,
-        onClose: () => Navigator.pop(ctx),
-        secondaryAction: AppModalButton.secondary(
-          label: 'Fechar', onPressed: () => Navigator.pop(ctx)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            CircleAvatar(radius: 30,
-              backgroundColor: AppColors.primary.withValues(alpha: 0.10),
-              child: const Icon(Icons.business_outlined, size: 30,
-                color: AppColors.primary)),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text((unidade['nome_unidade'] ?? 'Unidade').toString(),
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
-                  color: AppColors.textDark)),
-              const SizedBox(height: 4),
-              Text('${unidade['cidade_unidade'] ?? 'Cidade não informada'} - '
-                '${unidade['estado_unidade'] ?? 'UF'}',
-                style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: ativa ? AppColors.successBg : AppColors.dangerBg,
-                  borderRadius: BorderRadius.circular(20)),
-                child: Text(ativa ? 'Ativa' : 'Inativa',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
-                    color: ativa ? AppColors.successText : AppColors.dangerText))),
-            ])),
-          ]),
-          const SizedBox(height: 16),
-          const Divider(color: AppColors.border, height: 1),
-          const SizedBox(height: 16),
-          const Row(children: [
-            Icon(Icons.info_outline, size: 18, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('Informações da unidade', style: TextStyle(fontSize: 14,
-              fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          ]),
-          const SizedBox(height: 10),
-          AppModalPanel(child: Column(children: [
-            for (var index = 0; index < entries.length; index++) ...[
-              Align(alignment: Alignment.centerLeft,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(entries[index].key, style: const TextStyle(fontSize: 11,
-                    fontWeight: FontWeight.w600, color: AppColors.textMuted)),
-                  const SizedBox(height: 4),
-                  SelectableText(
-                    (entries[index].value ?? '').toString().trim().isEmpty
-                        ? '—' : entries[index].value.toString(),
-                    style: const TextStyle(fontSize: 13, height: 1.4,
-                      color: AppColors.textDark)),
-                ])),
-              if (index < entries.length - 1)
-                const Divider(height: 22, color: AppColors.border),
-            ],
-          ])),
-        ]),
-      ),
-    );
-  }
 
   // ==========================================================
   // BOTÃO NOVA UNIDADE
   // ==========================================================
 
   Widget _buildNovaUnidade() {
-    return Align(
-      alignment: Alignment.centerRight,
-
-      child: ElevatedButton.icon(
-        onPressed:
-            _ocupado ? null : () => _editar(),
-
-        icon: const Icon(
-          Icons.add_circle_outline,
-          size: 18,
-        ),
-
-        label: const Text(
-          'Nova Unidade',
-
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-
-          minimumSize: const Size(0, 48),
-
-          padding: const EdgeInsets.symmetric(
-            horizontal: 15,
-            vertical: 10,
-          ),
-
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-
-          elevation: 1,
+    return ElevatedButton.icon(
+      onPressed: _ocupado ? null : () => _editar(),
+      icon: const Icon(Icons.add_circle_outline, size: 18),
+      label: const Text(
+        'Nova Unidade',
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
         ),
       ),
     );
@@ -504,25 +207,20 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     final sucesso = state.flashOk;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-
-      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
 
       decoration: BoxDecoration(
         color: sucesso
             ? AppColors.successBg
             : AppColors.dangerBg,
 
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
 
         border: Border.all(
           color: sucesso
-              ? AppColors.success.withValues(
-                  alpha: 0.3,
-                )
-              : AppColors.danger.withValues(
-                  alpha: 0.3,
-                ),
+              ? AppColors.success.withOpacity(0.3)
+              : AppColors.danger.withOpacity(0.3),
         ),
       ),
 
@@ -533,22 +231,18 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                 ? Icons.check_circle_outline
                 : Icons.error_outline,
 
-            size: 20,
-
             color: sucesso
                 ? AppColors.successText
                 : AppColors.dangerText,
           ),
 
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
 
           Expanded(
             child: Text(
               state.flashMsg ?? '',
 
               style: TextStyle(
-                fontSize: 12,
-
                 color: sucesso
                     ? AppColors.successText
                     : AppColors.dangerText,
@@ -567,7 +261,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
             icon: const Icon(
               Icons.close,
-              size: 17,
+              size: 18,
             ),
           ),
         ],
@@ -576,13 +270,14 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   }
 
   // ==========================================================
-  // CAMPO DE BUSCA RESPONSIVO
+  // CAMPO DE BUSCA
   // ==========================================================
 
   Widget _buildBusca(int total) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final mobile = constraints.maxWidth < 600;
+        final mobile =
+            constraints.maxWidth < 600;
 
         final muitoEstreito =
             constraints.maxWidth < 280;
@@ -592,6 +287,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
           style: const TextStyle(
             fontSize: 13,
+
             color: AppColors.textDark,
           ),
 
@@ -606,6 +302,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
             hintStyle: const TextStyle(
               fontSize: 12,
+
               color: AppColors.textMuted,
             ),
 
@@ -613,30 +310,36 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                 ? null
                 : const Icon(
                     Icons.search,
+
                     size: 18,
+
                     color: AppColors.textMuted,
                   ),
 
-            suffixIcon: _busca.text.isNotEmpty ||
-                    _filtro.isNotEmpty
-                ? IconButton(
-                    tooltip: 'Limpar busca',
+            suffixIcon:
+                _busca.text.isNotEmpty ||
+                        _filtro.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Limpar busca',
 
-                    onPressed: _limparBusca,
+                        onPressed: _limparBusca,
 
-                    icon: const Icon(
-                      Icons.close,
-                      size: 17,
-                    ),
-                  )
-                : null,
+                        icon: const Icon(
+                          Icons.close,
+
+                          size: 17,
+                        ),
+                      )
+                    : null,
 
             filled: true,
+
             fillColor: AppColors.inputBg,
 
             contentPadding:
                 const EdgeInsets.symmetric(
               horizontal: 10,
+
               vertical: 10,
             ),
 
@@ -653,6 +356,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               borderSide: const BorderSide(
                 color: AppColors.primary,
+
                 width: 1.5,
               ),
             ),
@@ -660,16 +364,19 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
         );
 
         final podeAtualizar =
-            !_ocupado && !_carregando;
+            !_ocupado &&
+            !state.carregando && !state.carregandoUnidades;
 
         final contador = Container(
           padding: const EdgeInsets.symmetric(
             horizontal: 10,
+
             vertical: 6,
           ),
 
           decoration: BoxDecoration(
             color: AppColors.bgMain,
+
             borderRadius: BorderRadius.circular(6),
           ),
 
@@ -678,7 +385,9 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
             style: const TextStyle(
               fontSize: 12,
+
               fontWeight: FontWeight.w600,
+
               color: AppColors.textDark,
             ),
           ),
@@ -686,6 +395,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
         final botaoBuscar = SizedBox(
           width: 48,
+
           height: 48,
 
           child: ElevatedButton(
@@ -695,10 +405,12 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
               padding: EdgeInsets.zero,
 
               backgroundColor: AppColors.primary,
+
               foregroundColor: Colors.white,
 
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius:
+                    BorderRadius.circular(8),
               ),
 
               elevation: 0,
@@ -709,6 +421,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               child: Icon(
                 Icons.search,
+
                 size: 20,
               ),
             ),
@@ -717,11 +430,13 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
         final botaoAtualizar = SizedBox(
           width: 48,
+
           height: 48,
 
           child: OutlinedButton(
-            onPressed:
-                podeAtualizar ? _carregarUnidades : null,
+            onPressed: podeAtualizar
+                ? _carregarUnidades
+                : null,
 
             style: OutlinedButton.styleFrom(
               padding: EdgeInsets.zero,
@@ -733,7 +448,8 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
               ),
 
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius:
+                    BorderRadius.circular(8),
               ),
             ),
 
@@ -742,13 +458,16 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               child: Icon(
                 Icons.refresh,
+
                 size: 20,
               ),
             ),
           ),
         );
 
-        // Telas muito estreitas.
+        // ====================================================
+        // TELAS MUITO ESTREITAS
+        // ====================================================
 
         if (muitoEstreito) {
           return Column(
@@ -762,6 +481,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               Wrap(
                 spacing: 6,
+
                 runSpacing: 6,
 
                 crossAxisAlignment:
@@ -769,7 +489,9 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
                 children: [
                   botaoBuscar,
+
                   botaoAtualizar,
+
                   contador,
                 ],
               ),
@@ -777,7 +499,9 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           );
         }
 
-        // Celulares.
+        // ====================================================
+        // CELULARES
+        // ====================================================
 
         if (mobile) {
           return Column(
@@ -805,16 +529,20 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               Align(
                 alignment: Alignment.centerRight,
+
                 child: contador,
               ),
             ],
           );
         }
 
-        // Computadores e tablets maiores.
+        // ====================================================
+        // COMPUTADORES E TABLETS MAIORES
+        // ====================================================
 
         return Wrap(
           spacing: 8,
+
           runSpacing: 8,
 
           crossAxisAlignment:
@@ -823,6 +551,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           children: [
             SizedBox(
               width: 250,
+
               child: campoBusca,
             ),
 
@@ -831,6 +560,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               icon: const Icon(
                 Icons.search,
+
                 size: 17,
               ),
 
@@ -844,12 +574,14 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
+
                 foregroundColor: Colors.white,
 
                 minimumSize: const Size(0, 48),
 
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
+
                   vertical: 10,
                 ),
               ),
@@ -862,6 +594,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
               icon: const Icon(
                 Icons.refresh,
+
                 size: 17,
               ),
 
@@ -884,6 +617,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
+
                   vertical: 10,
                 ),
               ),
@@ -897,15 +631,15 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   }
 
   // ==========================================================
-  // CONSTRUÇÃO DA TABELA
+  // TABELA DE UNIDADES
   // ==========================================================
 
   Widget _buildTabela(
     List<Map<String, dynamic>> registros,
   ) {
-    if (_carregando) {
+    if (state.carregando || state.carregandoUnidades) {
       return const Padding(
-        padding: EdgeInsets.all(24),
+        padding: EdgeInsets.all(32),
 
         child: Center(
           child: CircularProgressIndicator(
@@ -915,31 +649,17 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       );
     }
 
-    if (state.erroUnidades != null &&
-        state.unidades.isEmpty) {
+    if (state.erroUnidades != null && state.unidades.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.all(16),
-
-        child: Center(
-          child: Text(
-            state.erroUnidades!,
-
-            textAlign: TextAlign.center,
-
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.dangerText,
-            ),
-          ),
-        ),
+        padding: const EdgeInsets.all(24),
+        child: Center(child: Text(state.erroUnidades!,
+          style: const TextStyle(color: AppColors.dangerText))),
       );
     }
 
     if (registros.isEmpty) {
       return const Padding(
-        padding: EdgeInsets.symmetric(
-          vertical: 30,
-        ),
+        padding: EdgeInsets.symmetric(vertical: 30),
 
         child: Column(
           children: [
@@ -949,16 +669,14 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
               color: AppColors.textMuted,
             ),
 
-            SizedBox(height: 10),
+            SizedBox(height: 12),
 
             Text(
               'Nenhuma unidade encontrada.',
 
-              textAlign: TextAlign.center,
-
               style: TextStyle(
                 color: AppColors.textMuted,
-                fontSize: 13,
+                fontSize: 14,
               ),
             ),
           ],
@@ -968,21 +686,409 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 850) {
-          return _buildTabelaMobile(
-            registros,
-            constraints.maxWidth,
-          );
-        }
-
-        return _buildTabelaDesktop(registros);
+        final mobile = constraints.maxWidth < 850;
+        final estreito = constraints.maxWidth < 420;
+        final colunas = <String>[
+          'Unidade',
+          if (!mobile) ...['Cidade', 'UF', 'Telefone'],
+          if (mobile && !estreito) 'Cidade / UF',
+          'Status',
+          if (_admin) 'Ações',
+        ];
+        return _containerTabela(
+          Table(
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            columnWidths: {
+              0: FlexColumnWidth(estreito ? 2.6 : 2),
+              for (int i = 1; i < colunas.length; i++)
+                i: colunas[i] == 'Ações'
+                    ? FixedColumnWidth(mobile ? 48 : 76)
+                    : colunas[i] == 'UF'
+                        ? const FixedColumnWidth(44)
+                        : const FlexColumnWidth(1.2),
+            },
+            border: const TableBorder(horizontalInside:
+                BorderSide(color: AppColors.border, width: 0.7)),
+            children: [
+              TableRow(
+                decoration: const BoxDecoration(color: AppColors.bgMain),
+                children: [
+                  for (final titulo in colunas)
+                    if (mobile && titulo == 'Ações')
+                      const SizedBox(
+                        height: 40,
+                        child: Icon(Icons.more_horiz,
+                          size: 18, color: AppColors.textMuted),
+                      )
+                    else
+                      _celulaTabela(titulo, cabecalho: true,
+                        compacto: estreito,
+                        alinhamento: titulo == 'Status' || titulo == 'Ações'
+                            ? TextAlign.center : TextAlign.start),
+                ],
+              ),
+              ...registros.asMap().entries.map((item) {
+                final unidade = item.value;
+                final ativo = unidade['status_unidade'] == 'ativo';
+                final cidade = (unidade['cidade_unidade'] ?? '').toString();
+                final uf = (unidade['estado_unidade'] ?? '').toString();
+                final telefone = (unidade['telefone_unidade'] ?? '').toString();
+                final local = [cidade, uf].where((s) => s.isNotEmpty).join(' / ');
+                return TableRow(
+                  decoration: BoxDecoration(color: item.key.isEven
+                      ? Colors.white : AppColors.bgMain),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: estreito ? 7 : 10, vertical: 13),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text((unidade['nome_unidade'] ?? '—').toString(),
+                            style: const TextStyle(fontSize: 13,
+                              fontWeight: FontWeight.w700, color: AppColors.textDark)),
+                          if (mobile && estreito && local.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(local, style: const TextStyle(
+                                fontSize: 11, color: AppColors.textMuted)),
+                            ),
+                          if (mobile && telefone.isNotEmpty)
+                            Text(telefone, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                        ],
+                      ),
+                    ),
+                    if (!mobile) ...[
+                      _celulaTabela(cidade),
+                      _celulaTabela(uf),
+                      _celulaTabela(telefone),
+                    ],
+                    if (mobile && !estreito) _celulaTabela(local),
+                    Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Center(child: _status(ativo)),
+                    ),
+                    if (_admin) Center(
+                      child: PopupMenuButton<String>(
+                        enabled: !_ocupado,
+                        tooltip: 'Gerenciar unidade',
+                        position: PopupMenuPosition.under,
+                        offset: const Offset(0, 6),
+                        padding: EdgeInsets.zero,
+                        color: Colors.white,
+                        surfaceTintColor: Colors.transparent,
+                        elevation: 10,
+                        shadowColor: const Color(0x22000000),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(color: Color(0xFFE6EBF2)),
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 210,
+                          maxWidth: 230,
+                        ),
+                        icon: const Icon(
+                          Icons.settings_outlined,
+                          size: 21,
+                          color: AppColors.primary,
+                        ),
+                        onSelected: (acao) async {
+                          if (!mounted || !_admin || _ocupado) return;
+                          if (acao == 'detalhes') {
+                            await _verDetalhesUnidade(unidade);
+                          } else if (acao == 'editar') {
+                            await _editar(unidade);
+                          } else if (acao == 'alternar') {
+                            await _alternar(unidade);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          _itemMenuUnidade(
+                            'detalhes', 'Ver detalhes',
+                            Icons.info_outline, AppColors.primary,
+                          ),
+                          const PopupMenuDivider(height: 1),
+                          _itemMenuUnidade(
+                            'editar', 'Editar',
+                            Icons.edit_outlined, AppColors.primary,
+                          ),
+                          const PopupMenuDivider(height: 1),
+                          _itemMenuUnidade(
+                            'alternar', ativo ? 'Inativar' : 'Ativar',
+                            ativo ? Icons.block : Icons.check_circle_outline,
+                            ativo ? AppColors.danger : AppColors.success,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }),
+            ],
+          ),
+        );
       },
     );
   }
 
-  // ==========================================================
-  // CÉLULA PADRÃO DA TABELA
-  // ==========================================================
+  PopupMenuItem<String> _itemMenuUnidade(
+    String valor, String titulo, IconData icone, Color cor,
+  ) {
+    return PopupMenuItem<String>(
+      value: valor,
+      height: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: cor.withOpacity(0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: cor.withOpacity(0.18)),
+            ),
+            child: Icon(icone, color: cor, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              titulo,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Componentes visuais dos modais, no padrão da página de usuários.
+  Widget _cabecalhoModalUnidade(BuildContext ctx, String titulo,
+      IconData icone, VoidCallback fechar) {
+    return Container(
+      color: AppColors.primary,
+      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+      child: Row(children: [
+        Icon(icone, color: Colors.white, size: 21),
+        const SizedBox(width: 10),
+        Expanded(child: Text(titulo, style: const TextStyle(
+          color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700))),
+        IconButton(tooltip: 'Fechar', color: Colors.white,
+          onPressed: fechar, icon: const Icon(Icons.close)),
+      ]),
+    );
+  }
+
+  Widget _botaoModalUnidade(String texto, VoidCallback acao,
+      {Color? cor, IconData? icone}) {
+    final conteudo = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (icone != null) ...[Icon(icone, size: 18), const SizedBox(width: 8)],
+        Flexible(child: Text(texto, textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+      ],
+    );
+    if (cor == null) {
+      return OutlinedButton(onPressed: acao,
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white, foregroundColor: AppColors.textBody,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          side: const BorderSide(color: AppColors.border),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ), child: conteudo);
+    }
+    return ElevatedButton(onPressed: acao,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: cor, foregroundColor: Colors.white, elevation: 0,
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ), child: conteudo);
+  }
+
+  Widget _rodapeModalUnidade(Widget secundario, {Widget? principal}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: const BoxDecoration(color: AppColors.bgMain,
+        border: Border(top: BorderSide(color: AppColors.border))),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (principal == null) {
+          return Align(alignment: Alignment.centerRight, child: secundario);
+        }
+        if (constraints.maxWidth < 380 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.2) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [principal, const SizedBox(height: 8), secundario]);
+        }
+        return Row(children: [Expanded(flex: 2, child: secundario),
+          const SizedBox(width: 12), Expanded(flex: 3, child: principal)]);
+      }),
+    );
+  }
+
+  Future<bool?> _confirmarStatusUnidade(
+      Map<String, dynamic> unidade, bool ativo) {
+    final acao = ativo ? 'Inativar' : 'Ativar';
+    final cor = ativo ? AppColors.danger : AppColors.success;
+    final icone = ativo ? Icons.block : Icons.check_circle_outline;
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _cabecalhoModalUnidade(ctx, 'Confirmar operação',
+                Icons.shield_outlined, () => Navigator.pop(ctx, false)),
+              Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+                CircleAvatar(radius: 30, backgroundColor: cor.withValues(alpha: 0.10),
+                  child: Icon(icone, size: 32, color: cor)),
+                const SizedBox(height: 14),
+                Text('$acao unidade?', textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                    color: AppColors.textDark)),
+                const SizedBox(height: 8),
+                Text((unidade['nome_unidade'] ?? 'Unidade').toString(),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 14,
+                    fontWeight: FontWeight.w600, color: AppColors.textDark)),
+                const SizedBox(height: 12),
+                Container(width: double.infinity, padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: cor.withValues(alpha: 0.08),
+                    border: Border.all(color: cor.withValues(alpha: 0.25)),
+                    borderRadius: BorderRadius.circular(8)),
+                  child: Text(ativo
+                    ? 'Confirme para alterar o status desta unidade para Inativo.'
+                    : 'Confirme para alterar o status desta unidade para Ativo.',
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 13,
+                      height: 1.45, color: AppColors.textBody))),
+              ])),
+              _rodapeModalUnidade(
+                _botaoModalUnidade('Cancelar', () => Navigator.pop(ctx, false)),
+                principal: _botaoModalUnidade(ativo ? 'Confirmar inativação' : 'Confirmar ativação',
+                  () => Navigator.pop(ctx, true), cor: cor, icone: icone),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _verDetalhesUnidade(Map<String, dynamic> unidade) async {
+    if (!mounted || !_admin || _ocupado) return;
+    final ativo = unidade['status_unidade'] == 'ativo';
+
+    String valor(String chave) {
+      final texto = (unidade[chave] ?? '').toString().trim();
+      return texto.isEmpty ? 'Não informado' : texto;
+    }
+
+    Widget detalhe(String titulo, String chave, IconData icone) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(padding: const EdgeInsets.only(top: 3),
+          child: Icon(icone, size: 18, color: AppColors.textMuted)),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(titulo, style: const TextStyle(fontSize: 11,
+              fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+            const SizedBox(height: 4),
+            SelectableText(valor(chave), style: const TextStyle(fontSize: 13,
+              height: 1.35, color: AppColors.textDark)),
+          ])),
+      ],
+    );
+
+    Widget secao(String titulo, IconData icone, List<Widget> campos) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [Icon(icone, size: 18, color: AppColors.primary),
+          const SizedBox(width: 8), Expanded(child: Text(titulo,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+              color: AppColors.textDark)))]),
+        const SizedBox(height: 10),
+        Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(
+          color: Colors.white, border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(10)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (int i = 0; i < campos.length; i++) ...[
+              if (i > 0) const Divider(height: 22, color: AppColors.border),
+              campos[i],
+            ]]),
+        ),
+      ],
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _cabecalhoModalUnidade(ctx, 'Detalhes da Unidade',
+                Icons.info_outline, () => Navigator.pop(ctx)),
+              Padding(padding: const EdgeInsets.all(16), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    CircleAvatar(radius: 30,
+                      backgroundColor: AppColors.primary.withValues(alpha: 0.10),
+                      child: const Icon(Icons.business_outlined,
+                        size: 30, color: AppColors.primary)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [Text(valor('nome_unidade'), style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+                        const SizedBox(height: 6), _status(ativo)])),
+                  ]),
+                  const SizedBox(height: 16),
+                  const Divider(height: 1, color: AppColors.border),
+                  const SizedBox(height: 16),
+                  secao('Dados da unidade', Icons.business_outlined, [
+                    detalhe('Nome da unidade', 'nome_unidade', Icons.business_outlined),
+                    detalhe('Cidade', 'cidade_unidade', Icons.location_city),
+                    detalhe('UF', 'estado_unidade', Icons.map_outlined),
+                    detalhe('Endereço', 'endereco_unidade', Icons.location_on_outlined),
+                  ]),
+                  const SizedBox(height: 16),
+                  secao('Contato', Icons.contacts_outlined, [
+                    detalhe('Telefone', 'telefone_unidade', Icons.phone_outlined),
+                    detalhe('E-mail', 'email_unidade', Icons.email_outlined),
+                  ]),
+                  const SizedBox(height: 16),
+                  secao('Configurações', Icons.settings_outlined, [
+                    detalhe('Fuso horário', 'fuso', Icons.access_time),
+                  ]),
+                ],
+              )),
+              _rodapeModalUnidade(_botaoModalUnidade('Fechar', () => Navigator.pop(ctx))),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _celulaTabela(
     String texto, {
@@ -995,6 +1101,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: compacto ? 5 : 8,
+
         vertical: cabecalho ? 11 : 12,
       ),
 
@@ -1023,10 +1130,6 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     );
   }
 
-  // ==========================================================
-  // CONTAINER DA TABELA
-  // ==========================================================
-
   Widget _containerTabela(Widget tabela) {
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -1034,6 +1137,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
       decoration: BoxDecoration(
         border: Border.all(
           color: AppColors.border,
+
           width: 0.8,
         ),
 
@@ -1045,409 +1149,115 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
   }
 
   // ==========================================================
-  // TABELA TRADICIONAL RESPONSIVA PARA CELULARES
+  // PAGINAÇÃO
   // ==========================================================
 
-  Widget _buildTabelaMobile(
-    List<Map<String, dynamic>> registros,
-    double largura,
-  ) {
-    final estreito = largura < 340;
-
-    return _containerTabela(
-      Table(
-        defaultVerticalAlignment:
-            TableCellVerticalAlignment.middle,
-
-        columnWidths: estreito
-            ? const {
-                0: FlexColumnWidth(1.8),
-                1: FlexColumnWidth(1),
-                2: FixedColumnWidth(48),
+  Future<void> _irParaPagina(int paginaAtual, int totalPaginas) async {
+    final form = GlobalKey<FormState>();
+    String valor = '${paginaAtual + 1}';
+    final destino = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ir para página'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            initialValue: valor,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: 'Número da página',
+              helperText: '1 a $totalPaginas'),
+            onChanged: (v) => valor = v,
+            validator: (v) {
+              final n = int.tryParse((v ?? '').trim());
+              return n == null || n < 1 || n > totalPaginas
+                  ? 'Informe uma página válida.' : null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          ElevatedButton(
+            onPressed: () {
+              if (form.currentState?.validate() == true) {
+                Navigator.pop(ctx, int.parse(valor.trim()) - 1);
               }
-            : const {
-                0: FlexColumnWidth(1.5),
-                1: FlexColumnWidth(1.25),
-                2: FlexColumnWidth(0.85),
-                3: FixedColumnWidth(48),
-              },
-
-        border: const TableBorder(
-          horizontalInside: BorderSide(
-            color: AppColors.border,
-            width: 0.7,
+            },
+            child: const Text('Ir para página'),
           ),
-        ),
-
-        children: [
-          // Cabeçalho.
-
-          TableRow(
-            decoration: const BoxDecoration(
-              color: AppColors.bgMain,
-            ),
-
-            children: [
-              _celulaTabela(
-                'Unidade',
-
-                cabecalho: true,
-                compacto: estreito,
-              ),
-
-              if (!estreito)
-                _celulaTabela(
-                  'Cidade/UF',
-                  cabecalho: true,
-                ),
-
-              _celulaTabela(
-                'Status',
-
-                cabecalho: true,
-                compacto: estreito,
-
-                alinhamento: TextAlign.center,
-              ),
-
-              const Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: 11,
-                  ),
-
-                  child: Icon(
-                    Icons.more_horiz,
-                    size: 18,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          // Registros da tabela.
-
-          ...registros.asMap().entries.map((item) {
-            final unidade = item.value;
-
-            final ativo =
-                unidade['status_unidade'] == 'ativo';
-
-            final nome =
-                (unidade['nome_unidade'] ?? '—')
-                    .toString();
-
-            final cidade =
-                (unidade['cidade_unidade'] ?? '')
-                    .toString();
-
-            final uf =
-                (unidade['estado_unidade'] ?? '')
-                    .toString();
-
-            final localizacao = [
-              cidade,
-              uf,
-            ].where((valor) {
-              return valor.isNotEmpty;
-            }).join(' / ');
-
-            return TableRow(
-              decoration: BoxDecoration(
-                color: item.key.isEven
-                    ? Colors.white
-                    : AppColors.bgMain,
-              ),
-
-              children: [
-                if (estreito)
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 12,
-                    ),
-
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-
-                      mainAxisSize: MainAxisSize.min,
-
-                      children: [
-                        Text(
-                          nome,
-
-                          softWrap: true,
-
-                          style: const TextStyle(
-                            fontSize: 12,
-                            height: 1.35,
-
-                            fontWeight:
-                                FontWeight.w600,
-
-                            color: AppColors.textDark,
-                          ),
-                        ),
-
-                        const SizedBox(height: 4),
-
-                        Text(
-                          localizacao.isEmpty
-                              ? '—'
-                              : localizacao,
-
-                          softWrap: true,
-
-                          style: const TextStyle(
-                            fontSize: 11,
-                            height: 1.3,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  _celulaTabela(
-                    nome,
-                    destaque: true,
-                  ),
-
-                if (!estreito)
-                  _celulaTabela(localizacao),
-
-                Padding(
-                  padding: const EdgeInsets.all(3),
-
-                  child: Center(
-                    child: _status(
-                      ativo,
-                      compacto: true,
-                    ),
-                  ),
-                ),
-
-                Center(
-                  child: _menuAcoes(unidade),
-                ),
-              ],
-            );
-          }),
         ],
       ),
     );
+    if (mounted && destino != null) setState(() => _pagina = destino);
   }
-
-  // ==========================================================
-  // TABELA TRADICIONAL PARA COMPUTADORES
-  // ==========================================================
-
-  Widget _buildTabelaDesktop(
-    List<Map<String, dynamic>> registros,
-  ) {
-    return _containerTabela(
-      Table(
-        defaultVerticalAlignment:
-            TableCellVerticalAlignment.middle,
-
-        columnWidths: const {
-          0: FlexColumnWidth(1.6),
-          1: FlexColumnWidth(1.4),
-          2: FixedColumnWidth(50),
-          3: FlexColumnWidth(1.3),
-          4: FlexColumnWidth(0.8),
-          5: FixedColumnWidth(60),
-        },
-
-        border: const TableBorder(
-          horizontalInside: BorderSide(
-            color: AppColors.border,
-            width: 0.7,
-          ),
-        ),
-
-        children: [
-          TableRow(
-            decoration: const BoxDecoration(
-              color: AppColors.bgMain,
-            ),
-
-            children: [
-              _celulaTabela(
-                'Nome',
-                cabecalho: true,
-              ),
-
-              _celulaTabela(
-                'Cidade',
-                cabecalho: true,
-              ),
-
-              _celulaTabela(
-                'UF',
-                cabecalho: true,
-              ),
-
-              _celulaTabela(
-                'Telefone',
-                cabecalho: true,
-              ),
-
-              _celulaTabela(
-                'Status',
-                cabecalho: true,
-                alinhamento: TextAlign.center,
-              ),
-
-              _celulaTabela(
-                'Ações',
-                cabecalho: true,
-                alinhamento: TextAlign.center,
-              ),
-            ],
-          ),
-
-          ...registros.asMap().entries.map((item) {
-            final unidade = item.value;
-
-            final ativo =
-                unidade['status_unidade'] == 'ativo';
-
-            return TableRow(
-              decoration: BoxDecoration(
-                color: item.key.isEven
-                    ? Colors.white
-                    : AppColors.bgMain,
-              ),
-
-              children: [
-                _celulaTabela(
-                  (unidade['nome_unidade'] ?? '')
-                      .toString(),
-
-                  destaque: true,
-                ),
-
-                _celulaTabela(
-                  (unidade['cidade_unidade'] ?? '')
-                      .toString(),
-                ),
-
-                _celulaTabela(
-                  (unidade['estado_unidade'] ?? '')
-                      .toString(),
-                ),
-
-                _celulaTabela(
-                  (unidade['telefone_unidade'] ?? '')
-                      .toString(),
-                ),
-
-                Padding(
-                  padding: const EdgeInsets.all(4),
-
-                  child: Center(
-                    child: _status(ativo),
-                  ),
-                ),
-
-                Center(
-                  child: _menuAcoes(unidade),
-                ),
-              ],
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  // ==========================================================
-  // PAGINAÇÃO COMPACTA
-  // ==========================================================
 
   Widget _buildPaginacao(
     int paginaAtual,
     int totalPaginas,
+    int totalRegistros,
   ) {
-    if (totalPaginas <= 1) {
-      return const SizedBox.shrink();
+    if (totalRegistros == 0) return const SizedBox.shrink();
+
+    final primeiro = paginaAtual * _registrosPorPagina + 1;
+    final ultimo = ((paginaAtual + 1) * _registrosPorPagina)
+        .clamp(0, totalRegistros).toInt();
+    final habilitado = !_ocupado && !state.carregando && !state.carregandoUnidades;
+    final temAnterior = habilitado && paginaAtual > 0;
+    final temProxima = habilitado && paginaAtual + 1 < totalPaginas;
+
+    Widget navegar(String dica, IconData icone, int destino, bool ativo) {
+      return IconButton(
+        tooltip: dica,
+        onPressed: ativo ? () => setState(() => _pagina = destino) : null,
+        icon: Icon(icone, size: 21),
+        color: AppColors.primary,
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      );
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-
-      child: Wrap(
-        alignment: WrapAlignment.center,
-
-        crossAxisAlignment:
-            WrapCrossAlignment.center,
-
-        spacing: 4,
-        runSpacing: 4,
-
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IconButton(
-            tooltip: 'Página anterior',
-
-            onPressed: paginaAtual > 0
-                ? () {
-                    setState(() {
-                      _pagina = paginaAtual - 1;
-                    });
-                  }
-                : null,
-
-            icon: const Icon(
-              Icons.chevron_left,
-              size: 20,
-            ),
+          const Divider(color: AppColors.border, height: 1),
+          const SizedBox(height: 12),
+          Text(
+            'Exibindo $primeiro–$ultimo de $totalRegistros unidades',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
-
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-
-              borderRadius:
-                  BorderRadius.circular(6),
-            ),
-
-            child: Text(
-              '${paginaAtual + 1} de $totalPaginas',
-
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-
-          IconButton(
-            tooltip: 'Próxima página',
-
-            onPressed:
-                paginaAtual + 1 < totalPaginas
-                    ? () {
-                        setState(() {
-                          _pagina = paginaAtual + 1;
-                        });
-                      }
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 0,
+            runSpacing: 4,
+            children: [
+              navegar('Primeira página', Icons.first_page, 0, temAnterior),
+              navegar('Página anterior', Icons.chevron_left,
+                paginaAtual - 1, temAnterior),
+              OutlinedButton(
+                onPressed: habilitado && totalPaginas > 1
+                    ? () => _irParaPagina(paginaAtual, totalPaginas)
                     : null,
-
-            icon: const Icon(
-              Icons.chevron_right,
-              size: 20,
-            ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  side: const BorderSide(color: AppColors.border),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text('Página ${paginaAtual + 1} de $totalPaginas',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+              navegar('Próxima página', Icons.chevron_right,
+                paginaAtual + 1, temProxima),
+              navegar('Última página', Icons.last_page,
+                totalPaginas - 1, temProxima),
+            ],
           ),
+
         ],
       ),
     );
@@ -1459,8 +1269,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
   @override
   Widget build(BuildContext context) {
-    // Filtrar os registros.
-
+    // Filtra os registros.
     final unidades = state.unidades.where((unidade) {
       return [
         'nome_unidade',
@@ -1475,7 +1284,6 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
     }).toList();
 
     // Ordenação alfabética.
-
     unidades.sort(
       (a, b) => (a['nome_unidade'] ?? '')
           .toString()
@@ -1487,8 +1295,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
           ),
     );
 
-    // Calcular a quantidade de páginas.
-
+    // Calcula a quantidade de páginas.
     final totalPaginas =
         (unidades.length / _registrosPorPagina)
             .ceil();
@@ -1499,35 +1306,31 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
             .clamp(0, totalPaginas - 1)
             .toInt();
 
+    // Seleciona os registros da página atual.
     final registros = unidades
         .skip(paginaAtual * _registrosPorPagina)
         .take(_registrosPorPagina)
         .toList();
-
-    // Layout principal.
 
     return ShellLayout(
       rotaAtiva: '/unidades',
 
       titulo: 'Unidades',
 
-      subtitulo: 'Gerencie as unidades cadastradas',
+      subtitulo:
+          'Gerencie as unidades cadastradas no sistema',
 
       icone: Icons.business,
 
       onNavegar: widget.onNavegar,
+      acoesAoLadoDaUnidade: _admin,
+      acoesHeader: _admin ? [_buildNovaUnidade()] : null,
 
       child: Column(
         crossAxisAlignment:
             CrossAxisAlignment.stretch,
 
         children: [
-          if (_admin) ...[
-            _buildNovaUnidade(),
-
-            const SizedBox(height: 12),
-          ],
-
           if (state.flashMsg != null)
             _buildMensagem(),
 
@@ -1545,7 +1348,7 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
                       size: 20,
                     ),
 
-                    SizedBox(width: 7),
+                    SizedBox(width: 8),
 
                     Expanded(
                       child: Text(
@@ -1572,13 +1375,14 @@ class _PaginaUnidadesState extends State<PaginaUnidades> {
 
                 _buildBusca(unidades.length),
 
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
 
                 _buildTabela(registros),
 
                 _buildPaginacao(
                   paginaAtual,
                   totalPaginas,
+                  unidades.length,
                 ),
               ],
             ),
@@ -1607,9 +1411,6 @@ class _FormularioUnidade extends StatefulWidget {
 
 class _FormularioUnidadeState
     extends State<_FormularioUnidade> {
-  // ==========================================================
-  // CONTROLADORES
-  // ==========================================================
 
   final _form = GlobalKey<FormState>();
 
@@ -1628,33 +1429,13 @@ class _FormularioUnidadeState
   // ==========================================================
 
   static const _ufs = [
-    'AC',
-    'AL',
-    'AP',
-    'AM',
-    'BA',
-    'CE',
-    'DF',
-    'ES',
-    'GO',
-    'MA',
-    'MT',
-    'MS',
-    'MG',
-    'PA',
-    'PB',
-    'PR',
-    'PE',
-    'PI',
-    'RJ',
-    'RN',
-    'RS',
-    'RO',
-    'RR',
-    'SC',
-    'SP',
-    'SE',
-    'TO',
+    'AC', 'AL', 'AP', 'AM',
+    'BA', 'CE', 'DF', 'ES',
+    'GO', 'MA', 'MT', 'MS',
+    'MG', 'PA', 'PB', 'PR',
+    'PE', 'PI', 'RJ', 'RN',
+    'RS', 'RO', 'RR', 'SC',
+    'SP', 'SE', 'TO',
   ];
 
   // ==========================================================
@@ -1729,6 +1510,7 @@ class _FormularioUnidadeState
         'telefone',
         'email',
       ])
+
         campo: TextEditingController(
           text: (
             widget.unidade?['${campo}_unidade'] ??
@@ -1743,9 +1525,7 @@ class _FormularioUnidadeState
             .trim()
             .toUpperCase();
 
-    _uf = _ufs.contains(estado)
-        ? estado
-        : null;
+    _uf = _ufs.contains(estado) ? estado : null;
 
     _status =
         widget.unidade?['status_unidade'] ==
@@ -1781,7 +1561,7 @@ class _FormularioUnidadeState
       hintText: dica,
 
       hintStyle: const TextStyle(
-        fontSize: 12,
+        fontSize: 13,
         color: AppColors.textMuted,
       ),
 
@@ -1789,28 +1569,27 @@ class _FormularioUnidadeState
           ? null
           : Icon(
               icone,
-              size: 18,
+              size: 19,
               color: AppColors.primary,
             ),
 
       filled: true,
-
       fillColor: AppColors.inputBg,
 
       counterText: '',
 
       contentPadding:
           const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 11,
+        horizontal: 14,
+        vertical: 14,
       ),
 
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
       ),
 
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
 
         borderSide: const BorderSide(
           color: AppColors.border,
@@ -1818,16 +1597,16 @@ class _FormularioUnidadeState
       ),
 
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
 
         borderSide: const BorderSide(
           color: AppColors.primary,
-          width: 1.5,
+          width: 2,
         ),
       ),
 
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
 
         borderSide: const BorderSide(
           color: AppColors.danger,
@@ -1835,16 +1614,12 @@ class _FormularioUnidadeState
       ),
 
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
 
         borderSide: const BorderSide(
           color: AppColors.danger,
-          width: 1.5,
+          width: 2,
         ),
-      ),
-
-      errorStyle: const TextStyle(
-        fontSize: 11,
       ),
     );
   }
@@ -1858,7 +1633,7 @@ class _FormularioUnidadeState
     bool obrigatorio = false,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
 
       child: Text(
         '$texto${obrigatorio ? ' *' : ''}',
@@ -1866,7 +1641,7 @@ class _FormularioUnidadeState
         style: const TextStyle(
           color: AppColors.textDark,
           fontWeight: FontWeight.w600,
-          fontSize: 13,
+          fontSize: 14,
         ),
       ),
     );
@@ -1881,13 +1656,11 @@ class _FormularioUnidadeState
     required String rotulo,
     required String dica,
     required IconData icone,
-
     bool obrigatorio = true,
-
     TextInputType? teclado,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 16),
 
       child: Column(
         crossAxisAlignment:
@@ -1905,11 +1678,6 @@ class _FormularioUnidadeState
             enabled: !_salvando,
 
             keyboardType: teclado,
-
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textDark,
-            ),
 
             maxLength: const {
               'nome': 100,
@@ -1941,17 +1709,16 @@ class _FormularioUnidadeState
 
               if (chave == 'telefone' &&
                   texto.isNotEmpty) {
+
                 final numeros = texto.replaceAll(
                   RegExp(r'\D'),
                   '',
                 );
 
                 if (!RegExp(
-                      r'^[0-9()+\s-]+$',
-                    ).hasMatch(texto) ||
-                    ![10, 11].contains(
-                      numeros.length,
-                    )) {
+                  r'^[0-9()+\s-]+$',
+                ).hasMatch(texto) ||
+                    ![10, 11].contains(numeros.length)) {
                   return 'Informe um telefone válido com DDD.';
                 }
               }
@@ -1970,7 +1737,7 @@ class _FormularioUnidadeState
 
   Widget _campoUf() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 16),
 
       child: Column(
         crossAxisAlignment:
@@ -1983,14 +1750,8 @@ class _FormularioUnidadeState
           ),
 
           DropdownButtonFormField<String>(
-            initialValue: _uf,
-
+            value: _uf,
             isExpanded: true,
-
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textDark,
-            ),
 
             decoration: _decoracao(
               dica: 'Selecione o estado',
@@ -2023,12 +1784,12 @@ class _FormularioUnidadeState
   }
 
   // ==========================================================
-  // SELEÇÃO DO STATUS
+  // SELEÇÃO DE STATUS
   // ==========================================================
 
   Widget _campoStatus() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 16),
 
       child: Column(
         crossAxisAlignment:
@@ -2041,14 +1802,7 @@ class _FormularioUnidadeState
           ),
 
           DropdownButtonFormField<String>(
-            initialValue: _status,
-
-            isExpanded: true,
-
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textDark,
-            ),
+            value: _status,
 
             decoration: _decoracao(
               dica: 'Selecione o status',
@@ -2098,14 +1852,9 @@ class _FormularioUnidadeState
         ),
 
         DropdownButtonFormField<String>(
-          initialValue: _fuso,
+          value: _fuso,
 
           isExpanded: true,
-
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.textDark,
-          ),
 
           decoration: _decoracao(
             dica: 'Selecione o fuso horário',
@@ -2115,7 +1864,6 @@ class _FormularioUnidadeState
           items: _fusos.entries.map((fuso) {
             return DropdownMenuItem(
               value: fuso.key,
-
               child: Text(
                 fuso.value,
                 overflow: TextOverflow.ellipsis,
@@ -2134,7 +1882,7 @@ class _FormularioUnidadeState
                 },
         ),
 
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
 
         const Text(
           'Selecione o fuso horário correspondente '
@@ -2142,7 +1890,7 @@ class _FormularioUnidadeState
 
           style: TextStyle(
             color: AppColors.textMuted,
-            fontSize: 11,
+            fontSize: 12,
           ),
         ),
       ],
@@ -2176,19 +1924,12 @@ class _FormularioUnidadeState
         id: widget.unidade?['id_unidade'] as int?,
 
         nome: valor('nome'),
-
         cidade: valor('cidade'),
-
         estado: _uf!,
-
         endereco: valor('endereco'),
-
         telefone: valor('telefone'),
-
         email: valor('email'),
-
         status: _status,
-
         fuso: _fuso,
       );
 
@@ -2206,6 +1947,7 @@ class _FormularioUnidadeState
         _erro = state.flashMsg ??
             'Não foi possível salvar a unidade.';
       });
+
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -2213,6 +1955,7 @@ class _FormularioUnidadeState
               'Ocorreu um erro ao salvar a unidade.';
         });
       }
+
     } finally {
       if (mounted && _salvando) {
         setState(() => _salvando = false);
@@ -2229,22 +1972,49 @@ class _FormularioUnidadeState
     return PopScope(
       canPop: !_salvando,
 
-      child: AppModal(
-        title: _editando ? 'Editar Unidade' : 'Cadastrar Unidade',
-        icon: _editando ? Icons.edit_outlined : Icons.add_circle_outline,
-        maxWidth: 620,
-        onClose: _salvando ? () {} : () => Navigator.pop(context),
-        secondaryAction: AppModalButton.secondary(
-          label: 'Cancelar',
-          onPressed: _salvando ? null : () => Navigator.pop(context),
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
         ),
-        primaryAction: AppModalButton.primary(
-          label: _editando ? 'Salvar Alterações' : 'Cadastrar Unidade',
-          icon: _editando ? Icons.save_outlined : Icons.add_circle_outline,
-          onPressed: _salvando ? null : _salvar,
-          loading: _salvando,
+
+        insetPadding: const EdgeInsets.all(16),
+
+        title: Row(
+          children: [
+            Icon(
+              _editando
+                  ? Icons.edit_outlined
+                  : Icons.add_circle_outline,
+
+              color: AppColors.primary,
+              size: 25,
+            ),
+
+            const SizedBox(width: 10),
+
+            Expanded(
+              child: Text(
+                _editando
+                    ? 'Editar Unidade'
+                    : 'Cadastrar Unidade',
+
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
+              ),
+            ),
+          ],
         ),
-        child: Form(
+
+        content: SizedBox(
+          width: 580,
+
+          child: SingleChildScrollView(
+            child: Form(
               key: _form,
 
               child: Column(
@@ -2259,29 +2029,25 @@ class _FormularioUnidadeState
 
                     style: TextStyle(
                       color: AppColors.textMuted,
-                      fontSize: 12,
+                      fontSize: 14,
                     ),
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  const Divider(
-                    color: AppColors.border,
-                    height: 1,
                   ),
 
                   const SizedBox(height: 12),
 
-                  // Mensagem de erro.
+                  const Divider(
+                    color: AppColors.border,
+                  ),
+
+                  const SizedBox(height: 12),
 
                   if (_erro != null)
                     Container(
                       margin: const EdgeInsets.only(
-                        bottom: 12,
+                        bottom: 16,
                       ),
 
-                      padding:
-                          const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(12),
 
                       decoration: BoxDecoration(
                         color: AppColors.dangerBg,
@@ -2294,42 +2060,29 @@ class _FormularioUnidadeState
                         _erro!,
 
                         style: const TextStyle(
-                          fontSize: 12,
-
-                          color:
-                              AppColors.dangerText,
+                          color: AppColors.dangerText,
                         ),
                       ),
                     ),
 
-                  // Nome da unidade.
-
                   _campo(
                     chave: 'nome',
-
                     rotulo: 'Nome da unidade',
-
                     dica: 'Ex: Unidade Centro',
-
-                    icone:
-                        Icons.business_outlined,
+                    icone: Icons.business_outlined,
                   ),
 
-                  // UF e cidade responsivas.
-
+                  // UF e cidade lado a lado em telas maiores.
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final cidade = _campo(
                         chave: 'cidade',
-
                         rotulo: 'Cidade',
-
                         dica: 'Ex: Belo Horizonte',
-
                         icone: Icons.location_city,
                       );
 
-                      if (constraints.maxWidth < 380) {
+                      if (constraints.maxWidth < 420) {
                         return Column(
                           children: [
                             _campoUf(),
@@ -2344,12 +2097,11 @@ class _FormularioUnidadeState
 
                         children: [
                           SizedBox(
-                            width: 130,
-
+                            width: 150,
                             child: _campoUf(),
                           ),
 
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
 
                           Expanded(
                             child: cidade,
@@ -2359,73 +2111,116 @@ class _FormularioUnidadeState
                     },
                   ),
 
-                  // Endereço.
-
                   _campo(
                     chave: 'endereco',
-
                     rotulo: 'Endereço',
-
                     dica: 'Ex: Rua Augusta, 1000',
-
-                    icone:
-                        Icons.location_on_outlined,
+                    icone: Icons.location_on_outlined,
                   ),
-
-                  // Telefone.
 
                   _campo(
                     chave: 'telefone',
-
                     rotulo: 'Telefone',
-
                     dica: '(31) 33333-3333',
-
                     icone: Icons.phone_outlined,
-
                     obrigatorio: false,
-
                     teclado: TextInputType.phone,
                   ),
 
-                  // E-mail.
-
                   _campo(
                     chave: 'email',
-
                     rotulo: 'E-mail',
-
                     dica: 'unidade@exemplo.com',
-
                     icone: Icons.email_outlined,
-
                     obrigatorio: false,
-
                     teclado:
                         TextInputType.emailAddress,
                   ),
 
-                  // Status.
-
                   _campoStatus(),
-
-                  // Fuso horário.
 
                   _campoFuso(),
 
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
 
                   const Text(
                     '* Campos obrigatórios',
 
                     style: TextStyle(
                       color: AppColors.textMuted,
-                      fontSize: 11,
+                      fontSize: 12,
                     ),
                   ),
                 ],
               ),
             ),
+          ),
+        ),
+
+        actions: [
+          OutlinedButton(
+            onPressed: _salvando
+                ? null
+                : () => Navigator.pop(context),
+
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.textBody,
+              backgroundColor: Colors.white,
+              minimumSize: const Size(0, 48),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+
+              side: const BorderSide(
+                color: AppColors.border,
+              ),
+            ),
+
+            child: const Text('Cancelar'),
+          ),
+
+          ElevatedButton(
+            onPressed: _salvando
+                ? null
+                : _salvar,
+
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 48),
+              elevation: 0,
+
+              disabledBackgroundColor:
+                  AppColors.primary.withOpacity(0.65),
+
+              disabledForegroundColor: Colors.white,
+
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 14,
+              ),
+
+              shape: RoundedRectangleBorder(
+                borderRadius:
+                    BorderRadius.circular(8),
+              ),
+            ),
+
+            child: _salvando
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    _editando
+                        ? 'Salvar Alterações'
+                        : 'Cadastrar Unidade',
+                  ),
+          ),
+        ],
       ),
     );
   }
